@@ -401,6 +401,19 @@ async function main() {
     });
     assert(r.status === 200, '新 Key 可用');
 
+    // X-Api-Key 备用通道（托管网关可能剥离 Authorization）
+    r = await request(port, 'POST', mcpPath, {
+      headers: { 'X-Api-Key': newKey },
+      body: { jsonrpc: '2.0', id: 20, method: 'tools/list' }
+    });
+    assert(r.status === 200 && r.json.result && r.json.result.tools.length > 0,
+      'X-Api-Key 头可用（tools/list 正常返回）');
+    r = await request(port, 'POST', mcpPath, {
+      headers: { 'X-Api-Key': 'wrong-key-xyz' },
+      body: { jsonrpc: '2.0', id: 21, method: 'ping' }
+    });
+    assert(r.status === 401, '错误 X-Api-Key 返回 401');
+
     // 额度上限：再生成 2 个后第 4 个应被拒
     for (let i = 0; i < 2; i++) {
       await request(port, 'POST', '/api/generate', {

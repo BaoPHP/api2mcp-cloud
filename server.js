@@ -628,11 +628,14 @@ async function handleMcpEndpoint(req, res, slug) {
   const record = store.getServiceBySlug(slug);
   if (!record) return json(res, 404, { error: 'MCP Server 不存在' });
 
-  // API Key 鉴权：Authorization: Bearer <key>
+  // API Key 鉴权：Authorization: Bearer <key>，或 X-Api-Key: <key>。
+  // 部分托管网关会剥离 Authorization 头（如 WorkBuddy Sites 分享网关），
+  // X-Api-Key 是同等的备用通道，客户端配置二选一即可。
   const auth = req.headers.authorization || '';
-  const key = /^Bearer\s+(.+)$/i.exec(auth.trim());
-  if (!key || !store.verifyApiKey(record, key[1])) {
-    return json(res, 401, { error: '无效的 API Key。请在请求头携带 Authorization: Bearer <apiKey>' });
+  const bearer = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  const key = (bearer && bearer[1]) || req.headers['x-api-key'] || '';
+  if (!key || !store.verifyApiKey(record, key)) {
+    return json(res, 401, { error: '无效的 API Key。请在请求头携带 Authorization: Bearer <apiKey> 或 X-Api-Key: <apiKey>' });
   }
 
   if (req.method === 'GET') {

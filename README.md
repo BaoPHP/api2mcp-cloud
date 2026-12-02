@@ -69,12 +69,15 @@ node test/smoke.js   # 79 项端到端测试
   "mcpServers": {
     "my-api": {
       "url": "https://<your-domain>/mcp/my-api",
-      "headers": { "Authorization": "Bearer <API_KEY>" },
+      "headers": { "X-Api-Key": "<API_KEY>" },
       "transport": "streamable-http"
     }
   }
 }
 ```
+
+鉴权头支持两种写法，任选其一：`X-Api-Key: <API_KEY>` 或 `Authorization: Bearer <API_KEY>`。
+在会剥离 Authorization 头的托管网关环境下（如平台分享链接网关），请用 `X-Api-Key`。
 
 ## 存储
 
