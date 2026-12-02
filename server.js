@@ -743,8 +743,9 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
-    // MCP 端点优先匹配
-    const mcpMatch = /^\/mcp\/([a-z0-9-]+)\/?$/.exec(p);
+    // MCP 端点优先匹配。/api/mcp/:slug 为等价别名：某些托管平台网关会对
+    // /mcp 前缀做特殊处理（剥离鉴权头），别名走 /api 常规通道可靠透传。
+    const mcpMatch = /^\/(?:api\/)?mcp\/([a-z0-9-]+)\/?$/.exec(p);
     if (mcpMatch) return await handleMcpEndpoint(req, res, mcpMatch[1]);
 
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
@@ -773,6 +774,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/health') return json(res, 200, { ok: true, version: generator.SERVER_VERSION });
+
+    // 部署诊断：只回显请求头名称与长度（不含任何值），用于排查网关是否剥离鉴权头。
+    if (p === '/api/diag-headers') {
+      const h = req.headers;
+      return json(res, 200, {
+        path: p,
+        names: Object.keys(h).sort(),
+        hasAuthorization: !!h.authorization, authLen: (h.authorization || '').length,
+        hasApiKey: !!h['x-api-key'], apiKeyLen: (h['x-api-key'] || '').length,
+        hasOwnerKey: !!h['x-owner-key'], ownerKeyLen: (h['x-owner-key'] || '').length
+      });
+    }
 
     if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(res, p);
     return json(res, 404, { error: 'Not Found' });

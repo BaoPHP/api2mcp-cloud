@@ -414,6 +414,14 @@ async function main() {
     });
     assert(r.status === 401, '错误 X-Api-Key 返回 401');
 
+    // /api/mcp/:slug 别名（托管网关对 /mcp 前缀特殊处理时的等价通道）
+    r = await request(port, 'POST', '/api/mcp/' + slug, {
+      headers: { 'X-Api-Key': newKey },
+      body: { jsonrpc: '2.0', id: 22, method: 'tools/list' }
+    });
+    assert(r.status === 200 && r.json.result && r.json.result.tools.length > 0,
+      '/api/mcp 别名端点可用');
+
     // 额度上限：再生成 2 个后第 4 个应被拒
     for (let i = 0; i < 2; i++) {
       await request(port, 'POST', '/api/generate', {

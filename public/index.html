@@ -358,7 +358,7 @@
           <input type="text" id="cfgName" placeholder="留空则取 spec.info.title">
         </div>
         <div class="field">
-          <label>Endpoint 短名 <span class="desc">/mcp/短名</span></label>
+          <label>Endpoint 短名 <span class="desc">/api/mcp/短名</span></label>
           <input type="text" id="cfgSlug" placeholder="留空自动生成">
         </div>
       </div>
@@ -610,7 +610,7 @@
       var html = '';
       for (var i = 0; i < list.length; i++) {
         var s = list[i];
-        var url = host + '/mcp/' + s.slug;
+        var url = host + '/api/mcp/' + s.slug;
         var meths = (s.config && s.config.allowWrite) ? '读写' : '只读';
         html += '<div class="svc">' +
           '<div class="svc-head">' +
@@ -652,7 +652,7 @@
       var auth = data.authRequirements || [];
       var stats = data.stats || { total: 0, success: 0, failed: 0, avgMs: 0, lastCallAt: null, bySource: {} };
       var host = location.origin;
-      var url = host + '/mcp/' + s.slug;
+      var url = host + '/api/mcp/' + s.slug;
       var cfg = { mcpServers: {} };
       cfg.mcpServers[s.slug] = {
         url: url,
@@ -851,7 +851,7 @@
 
     api('/api/generate', 'POST', payload).then(function (data) {
       var s = data.service;
-      var url = location.origin + '/mcp/' + s.slug;
+      var url = location.origin + '/api/mcp/' + s.slug;
       var cfg = { mcpServers: {} };
       cfg.mcpServers[s.slug] = {
         url: url,
