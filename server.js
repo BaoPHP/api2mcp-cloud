@@ -196,7 +196,8 @@ async function apiGetService(req, res, id) {
   return json(res, 200, {
     service: store.publicView(record),
     tools: tools.map(t => ({ name: t.name, description: t.description, method: t._meta.method.toUpperCase(), path: t._meta.path })),
-    authRequirements: spec ? generator.detectAuthRequirements(spec) : []
+    authRequirements: spec ? generator.detectAuthRequirements(spec) : [],
+    stats: store.getStats(id)
   });
 }
 
@@ -234,6 +235,15 @@ async function apiRotateKey(req, res, id) {
   return json(res, 200, { apiKey: newKey });
 }
 
+// 调用统计：owner key 鉴权，返回该服务的累计调用数据（支撑按量付费 / 额度升级）。
+async function apiGetStats(req, res, id) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const record = store.getService(id);
+  if (!record || record.ownerHash !== oh) return json(res, 404, { error: '服务不存在' });
+  return json(res, 200, { id, stats: store.getStats(id) });
+}
+
 // 在线测试：在管理面按 owner key 鉴权，进程内直接调用工具，走与 MCP 端点相同的
 // 生成器逻辑与运行时配置。这样用户无需 API Key 即可在界面上验证工具是否可用。
 async function apiTestTool(req, res, id) {
@@ -262,6 +272,7 @@ async function apiTestTool(req, res, id) {
   try { result = await generator.invoke(tool, args, config); }
   catch (e) { result = { content: [{ type: 'text', text: JSON.stringify({ error: e.message }) }], isError: true }; }
   const elapsedMs = Date.now() - started;
+  store.recordCall(id, { name, isError: !!result.isError, elapsedMs, source: 'test' });
 
   return json(res, 200, {
     name,
@@ -316,7 +327,15 @@ async function handleMcpMessage(msg, ctx) {
       const args = (msg.params && msg.params.arguments) || {};
       const tool = ctx.byName.get(name);
       if (!tool) return mcpOk(id, { content: [{ type: 'text', text: `未知工具：${name}` }], isError: true });
-      const result = await generator.invoke(tool, args, ctx.config);
+      const started = Date.now();
+      let result;
+      try {
+        result = await generator.invoke(tool, args, ctx.config);
+      } catch (e) {
+        result = { content: [{ type: 'text', text: JSON.stringify({ error: e.message }) }], isError: true };
+      }
+      const elapsedMs = Date.now() - started;
+      store.recordCall(ctx.record.id, { name, isError: !!result.isError, elapsedMs, source: 'mcp' });
       return mcpOk(id, result);
     }
     default:
@@ -451,6 +470,9 @@ const server = http.createServer(async (req, res) => {
 
     const testMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/test$/.exec(p);
     if (testMatch && req.method === 'POST') return await apiTestTool(req, res, testMatch[1]);
+
+    const statsMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/stats$/.exec(p);
+    if (statsMatch && req.method === 'GET') return await apiGetStats(req, res, statsMatch[1]);
 
     const svcMatch = /^\/api\/services\/([a-zA-Z0-9]+)(\/rotate-key)?$/.exec(p);
     if (svcMatch) {

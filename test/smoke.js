@@ -235,6 +235,34 @@ async function main() {
     });
     assert(r.status === 400, '在线测试缺工具名返回 400');
 
+    // 调用统计：此刻已发生 2 次有效调用（MCP 成功 1 + 测试成功 1）。
+    // 注意：未知工具 / 跨 owner / 缺参等在计算 invoke 之前就返回，不计入用量（没打到上游）。
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/stats', { headers: HA });
+    assert(r.status === 200 && r.json.id === serviceId, '统计 API 返回 200');
+    const st = r.json.stats || {};
+    assert(st.total === 2, '统计 total=2（MCP 1 + 测试 1），实际=' + st.total);
+    assert(st.success === 2 && st.failed === 0, '统计成功 2 / 失败 0，实际=' + st.success + '/' + st.failed);
+    assert(st.bySource && st.bySource.mcp === 1 && st.bySource.test === 1,
+      '统计按来源区分 mcp=1 / test=1');
+    assert(typeof st.avgMs === 'number' && st.avgMs >= 0 && st.totalMs === undefined,
+      '统计含 avgMs 且不暴露内部 totalMs');
+    assert(st.lastCallAt && st.byTool && Object.keys(st.byTool).length > 0,
+      '统计含 lastCallAt 与按工具分布');
+    // 详情接口也带统计
+    r = await request(port, 'GET', '/api/services/' + serviceId, { headers: HA });
+    assert(r.json.stats && r.json.stats.total === 2, '详情接口附带统计');
+    // 跨 owner 不可读统计
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/stats', { headers: HB });
+    assert(r.status === 404, '统计跨 owner 被拒绝');
+    // 再次有效调用后 total 递增（证明统计在累加）
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/test', {
+      headers: HA, body: { name: callTool.name, arguments: {} }
+    });
+    assert(r.status === 200, '再次在线测试成功');
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/stats', { headers: HA });
+    assert(r.json.stats.total === 3 && r.json.stats.bySource.test === 2,
+      '再次调用后 total=3 / test=2（统计累加）');
+
     // 未知工具
     r = await request(port, 'POST', mcpPath, {
       headers: AUTH,
@@ -284,6 +312,9 @@ async function main() {
     // 删除服务
     r = await request(port, 'DELETE', '/api/services/' + serviceId, { headers: HA });
     assert(r.status === 200 && r.json.ok === true, '删除服务成功');
+    // 删除后统计记录一并清理
+    const statsRaw = fs.readFileSync(path.join(tmp, 'data', 'stats.json'), 'utf8');
+    assert(JSON.parse(statsRaw)[serviceId] === undefined, '删除服务后统计数据被清理');
     r = await request(port, 'POST', mcpPath, {
       headers: { Authorization: 'Bearer ' + newKey },
       body: { jsonrpc: '2.0', id: 8, method: 'ping' }

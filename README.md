@@ -30,10 +30,19 @@ node server.js
 ## 测试
 
 ```bash
-node test/smoke.js   # 42 项端到端测试
+node test/smoke.js   # 53 项端到端测试
 ```
 
-覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
+覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、**调用统计**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
+
+## 调用统计
+
+每个服务记录累计调用次数、成功/失败、平均耗时、最近调用时间，以及按来源（MCP 端点 / 在线测试）和按工具分布的明细，用于支撑按量付费与额度升级。
+
+- `GET /api/services/:id/stats` — 查询统计（owner key 鉴权）
+- 详情接口 `GET /api/services/:id` 也会附带 `stats`
+- 统计存储在 `data/stats.json`，删除服务时一并清理
+- 只统计真正发起的上游调用；未知工具 / 鉴权失败等不计数
 
 ## AI 客户端配置
 

@@ -218,6 +218,14 @@
   .tool-item .tname.selectable { cursor: pointer; }
   .tool-item .tname.selectable:hover { color: var(--brand); text-decoration: underline; }
 
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 4px 0 18px; }
+  .stat-card { background: var(--brand-soft); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat-card .num { font-size: 20px; font-weight: 700; font-family: var(--mono); line-height: 1.2; }
+  .stat-card .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .stat-card.ok .num { color: #15803d; }
+  .stat-card.err .num { color: #b91c1c; }
+  .stat-foot { font-size: 11px; color: var(--muted); margin-top: -8px; margin-bottom: 18px; }
+
   .svc {
     background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
     padding: 18px 20px; margin-bottom: 14px;
@@ -595,6 +603,7 @@
       var s = data.service;
       var tools = data.tools || [];
       var auth = data.authRequirements || [];
+      var stats = data.stats || { total: 0, success: 0, failed: 0, avgMs: 0, lastCallAt: null, bySource: {} };
       var host = location.origin;
       var url = host + '/mcp/' + s.slug;
       var cfg = { mcpServers: {} };
@@ -603,8 +612,18 @@
         headers: { Authorization: 'Bearer <YOUR_API_KEY>' },
         transport: 'streamable-http'
       };
-      var html = '<div class="card" style="margin-top:16px">' +
-        '<h3>' + escapeHtml(s.name) + ' — 工具列表</h3>' +
+      var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
+      var bySrc = stats.bySource || {};
+      var html = '<div class="card" data-detail-id="' + escapeHtml(s.id) + '" style="margin-top:16px">' +
+        '<h3>' + escapeHtml(s.name) + ' — 调用统计</h3>' +
+        '<div class="stat-grid">' +
+          '<div class="stat-card"><div class="num">' + (stats.total || 0) + '</div><div class="lbl">总调用</div></div>' +
+          '<div class="stat-card ok"><div class="num">' + (stats.success || 0) + '</div><div class="lbl">成功</div></div>' +
+          '<div class="stat-card err"><div class="num">' + (stats.failed || 0) + '</div><div class="lbl">失败</div></div>' +
+          '<div class="stat-card"><div class="num">' + (stats.avgMs || 0) + 'ms</div><div class="lbl">平均耗时</div></div>' +
+        '</div>' +
+        '<div class="stat-foot">最近调用：' + escapeHtml(last) + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次</div>' +
+        '<h3>工具列表</h3>' +
         '<p class="hint">base URL: ' + escapeHtml(s.config.baseUrl) + ' · 工具数: ' + tools.length + '</p>' +
         '<div class="tool-list">';
       for (var i = 0; i < tools.length; i++) {
@@ -650,6 +669,28 @@
     }).catch(function (e) { showMsg(e.message, 'err'); });
   }
 
+  // 轻量刷新统计数字（不重渲染详情，保留测试面板状态）。
+  function refreshStats(id) {
+    api('/api/services/' + encodeURIComponent(id) + '/stats', 'GET').then(function (data) {
+      var stats = data.stats || {};
+      var root = document.querySelector('[data-detail-id="' + id + '"]');
+      if (!root) return;
+      var nums = root.querySelectorAll('.stat-card .num');
+      if (nums.length >= 4) {
+        nums[0].textContent = stats.total || 0;
+        nums[1].textContent = stats.success || 0;
+        nums[2].textContent = stats.failed || 0;
+        nums[3].textContent = (stats.avgMs || 0) + 'ms';
+      }
+      var foot = root.querySelector('.stat-foot');
+      if (foot) {
+        var bySrc = stats.bySource || {};
+        var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
+        foot.textContent = '最近调用：' + last + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次';
+      }
+    }).catch(function () { /* 刷新失败不影响主流程 */ });
+  }
+
   function runTest(id) {
     var sel = $('testToolSel_' + id);
     var argsText = $('testArgs_' + id).value.trim() || '{}';
@@ -681,6 +722,7 @@
         pre.textContent = JSON.stringify(out, null, 2);
         box.classList.remove('hidden');
         box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        refreshStats(id);
       })
       .catch(function (e) { showMsg(e.message, 'err'); })
       .finally(function () {
