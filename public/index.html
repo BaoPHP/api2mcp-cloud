@@ -656,7 +656,7 @@
       var cfg = { mcpServers: {} };
       cfg.mcpServers[s.slug] = {
         url: url,
-        headers: { 'X-Api-Key': '<YOUR_API_KEY>' },
+        headers: { 'X-Mcp-Key': '<YOUR_API_KEY>' },
         transport: 'streamable-http'
       };
       var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
@@ -855,7 +855,7 @@
       var cfg = { mcpServers: {} };
       cfg.mcpServers[s.slug] = {
         url: url,
-        headers: { 'X-Api-Key': data.apiKey },
+        headers: { 'X-Mcp-Key': data.apiKey },
         transport: 'streamable-http'
       };
       $('outKey').textContent = data.apiKey;

@@ -414,6 +414,19 @@ async function main() {
     });
     assert(r.status === 401, '错误 X-Api-Key 返回 401');
 
+    // X-Mcp-Key 第三通道（网关按名单剥离 Authorization/X-Api-Key 时的逃生门）
+    r = await request(port, 'POST', mcpPath, {
+      headers: { 'X-Mcp-Key': newKey, 'Authorization': 'Bearer gateway-injected-token' },
+      body: { jsonrpc: '2.0', id: 23, method: 'tools/list' }
+    });
+    assert(r.status === 200 && r.json.result && r.json.result.tools.length > 0,
+      'X-Mcp-Key 可用（即使 Authorization 被网关注入错误值）');
+    r = await request(port, 'POST', mcpPath, {
+      headers: { 'X-Mcp-Key': 'wrong-mcp-key' },
+      body: { jsonrpc: '2.0', id: 24, method: 'ping' }
+    });
+    assert(r.status === 401, '错误 X-Mcp-Key 返回 401');
+
     // /api/mcp/:slug 别名（托管网关对 /mcp 前缀特殊处理时的等价通道）
     r = await request(port, 'POST', '/api/mcp/' + slug, {
       headers: { 'X-Api-Key': newKey },

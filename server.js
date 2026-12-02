@@ -628,14 +628,18 @@ async function handleMcpEndpoint(req, res, slug) {
   const record = store.getServiceBySlug(slug);
   if (!record) return json(res, 404, { error: 'MCP Server 不存在' });
 
-  // API Key 鉴权：Authorization: Bearer <key>，或 X-Api-Key: <key>。
-  // 部分托管网关会剥离 Authorization 头（如 WorkBuddy Sites 分享网关），
-  // X-Api-Key 是同等的备用通道，客户端配置二选一即可。
-  const auth = req.headers.authorization || '';
-  const bearer = /^Bearer\s+(.+)$/i.exec(auth.trim());
-  const key = (bearer && bearer[1]) || req.headers['x-api-key'] || '';
-  if (!key || !store.verifyApiKey(record, key)) {
-    return json(res, 401, { error: '无效的 API Key。请在请求头携带 Authorization: Bearer <apiKey> 或 X-Api-Key: <apiKey>' });
+  // API Key 鉴权：支持三个头，任一通过即可——
+  //   Authorization: Bearer <key>（标准，自托管首选）
+  //   X-Api-Key: <key> / X-Mcp-Key: <key>（托管网关可能按名单剥离
+  //   Authorization / X-Api-Key，实测 WorkBuddy Sites 网关会注入自己的
+  //   Authorization 并剥离 X-Api-Key，此时用 X-Mcp-Key）
+  const candidates = [];
+  const bearer = /^Bearer\s+(.+)$/i.exec((req.headers.authorization || '').trim());
+  if (bearer) candidates.push(bearer[1]);
+  if (req.headers['x-api-key']) candidates.push(String(req.headers['x-api-key']));
+  if (req.headers['x-mcp-key']) candidates.push(String(req.headers['x-mcp-key']));
+  if (!candidates.length || !candidates.some(k => store.verifyApiKey(record, k))) {
+    return json(res, 401, { error: '无效的 API Key。请在请求头携带 Authorization: Bearer <apiKey>、X-Api-Key 或 X-Mcp-Key 之一' });
   }
 
   if (req.method === 'GET') {
@@ -783,6 +787,7 @@ const server = http.createServer(async (req, res) => {
         names: Object.keys(h).sort(),
         hasAuthorization: !!h.authorization, authLen: (h.authorization || '').length,
         hasApiKey: !!h['x-api-key'], apiKeyLen: (h['x-api-key'] || '').length,
+        hasMcpKey: !!h['x-mcp-key'], mcpKeyLen: (h['x-mcp-key'] || '').length,
         hasOwnerKey: !!h['x-owner-key'], ownerKeyLen: (h['x-owner-key'] || '').length
       });
     }
