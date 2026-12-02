@@ -1,0 +1,14 @@
+{
+  "name": "api2mcp-cloud",
+  "version": "0.1.0",
+  "description": "把 OpenAPI 转成可远程调用的托管 MCP Server — Web 服务",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,314 @@
+'use strict';
+
+// api2mcp Cloud 端到端测试：启动真实 HTTP 服务，走完整链路。
+// 覆盖：健康检查、鉴权隔离、生成、额度、MCP 协议握手、tools/list、
+//       管理 API 隔离、更新、密钥轮换、删除、以及真实上游调用（mock HTTP）。
+
+const { spawn } = require('child_process');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const ROOT = path.join(__dirname, '..');
+const SERVER = path.join(ROOT, 'server.js');
+const SPEC = path.join(__dirname, 'fixtures', 'petstore.openapi.json');
+
+let pass = 0, fail = 0;
+function ok(name) { console.log('PASS ' + name); pass++; }
+function no(name, err) { console.log('FAIL ' + name + (err ? ' — ' + err : '')); fail++; }
+function assert(cond, name, err) { if (cond) ok(name); else no(name, err); }
+
+function freePort() {
+  return new Promise(resolve => {
+    const s = http.createServer();
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+}
+
+function request(port, method, pathname, { headers, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? null : (typeof body === 'string' ? body : JSON.stringify(body));
+    const h = Object.assign({}, headers || {});
+    if (data && !h['Content-Type']) h['Content-Type'] = 'application/json';
+    if (data) h['Content-Length'] = Buffer.byteLength(data);
+    const req = http.request({ host: '127.0.0.1', port, method, path: pathname, headers: h }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json;
+        try { json = JSON.parse(text); } catch { json = null; }
+        resolve({ status: res.statusCode, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
+function waitReady(port, proc) {
+  return new Promise((resolve, reject) => {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      if (proc.exitCode !== null) { clearInterval(timer); reject(new Error('server exited early')); return; }
+      try { const r = await request(port, 'GET', '/api/health'); if (r.status === 200) { clearInterval(timer); resolve(); } }
+      catch (e) { if (tries > 50) { clearInterval(timer); reject(e); } }
+    }, 100);
+  });
+}
+
+async function main() {
+  // 用临时数据目录，避免污染真实数据：复制 server 与 lib 到临时目录运行
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'api2mcp-cloud-e2e-'));
+  fs.cpSync(path.join(ROOT, 'server.js'), path.join(tmp, 'server.js'));
+  fs.cpSync(path.join(ROOT, 'lib'), path.join(tmp, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'public'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'public', 'index.html'), path.join(tmp, 'public', 'index.html'));
+
+  // 启动一个 mock 上游 API
+  const mock = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith('/pets') && req.method === 'GET') {
+      res.writeHead(200);
+      res.end(JSON.stringify([{ id: 1, name: 'Rex' }, { id: 2, name: 'Fido' }]));
+      return;
+    }
+    res.writeHead(200);
+    res.end(JSON.stringify({ ok: true, url: req.url, method: req.method }));
+  });
+  const mockPort = await freePort();
+  await new Promise(r => mock.listen(mockPort, '127.0.0.1', r));
+
+  const port = await freePort();
+  const proc = spawn(process.execPath, [path.join(tmp, 'server.js')], {
+    env: Object.assign({}, process.env, { PORT: String(port), E2E_TEST_SECRET: 'SECRET_SHOULD_NOT_LEAK' }),
+    stdio: ['ignore', 'ignore', 'ignore']
+  });
+
+  try {
+    await waitReady(port, proc);
+    ok('服务启动 + 健康检查');
+
+    const OWNER_A = 'owner-a-e2e';
+    const OWNER_B = 'owner-b-e2e';
+    const HA = { 'X-Owner-Key': OWNER_A };
+    const HB = { 'X-Owner-Key': OWNER_B };
+
+    // 鉴权隔离
+    let r = await request(port, 'GET', '/api/services');
+    assert(r.status === 400, '缺少 X-Owner-Key 被拒绝');
+    r = await request(port, 'GET', '/api/services', { headers: HA });
+    assert(r.status === 200 && r.json.services.length === 0, '空列表返回正常');
+
+    const spec = JSON.parse(fs.readFileSync(SPEC, 'utf8'));
+    // 覆盖 baseUrl 为本地 mock
+    const genBody = {
+      spec,
+      name: 'E2E Petstore',
+      slug: 'e2e-petstore',
+      baseUrl: 'http://127.0.0.1:' + mockPort + '/v3',
+      allowWrite: false,
+      headers: [{ name: 'X-Secret', value: '$E2E_TEST_SECRET' }]
+    };
+    r = await request(port, 'POST', '/api/generate', { headers: HA, body: genBody });
+    assert(r.status === 201 && r.json.apiKey && r.json.service.id, '生成服务返回 201 + apiKey');
+    const apiKey = r.json.apiKey;
+    const serviceId = r.json.service.id;
+    const slug = r.json.service.slug;
+    assert(r.json.toolCount > 0, '生成了至少一个工具（toolCount>0）');
+    assert(Array.isArray(r.json.tools) && r.json.tools.length === r.json.toolCount, '工具清单数量一致');
+
+    // 密钥不落盘：生成响应里的 config.headers 不应含明文密钥
+    const genRespText = JSON.stringify(r.json);
+    assert(genRespText.indexOf('SECRET_SHOULD_NOT_LEAK') === -1,
+      '生成响应不回显明文密钥（即使请求里带了）');
+
+    // 密钥不出现在公开视图
+    r = await request(port, 'GET', '/api/services', { headers: HA });
+    assert(r.status === 200 && r.json.services.length === 1, 'owner A 看到自己的服务');
+    assert(JSON.stringify(r.json).indexOf(apiKey) === -1, 'apiKey 明文不出现在管理 API 响应');
+    assert(r.json.services[0].config.apiKeyHash === undefined, '公开视图不含 apiKeyHash');
+
+    // 明文密钥不落盘：检查 services.json 原文
+    const diskRaw = fs.readFileSync(path.join(tmp, 'data', 'services.json'), 'utf8');
+    assert(diskRaw.indexOf('SECRET_SHOULD_NOT_LEAK') === -1 &&
+           diskRaw.indexOf('$E2E_TEST_SECRET') !== -1,
+      '$ENV 模板落盘、环境变量明文不落盘');
+
+    // 隔离：owner B 看不到
+    r = await request(port, 'GET', '/api/services', { headers: HB });
+    assert(r.status === 200 && r.json.services.length === 0, 'owner B 看不到 owner A 的服务（隔离）');
+    r = await request(port, 'GET', '/api/services/' + serviceId, { headers: HB });
+    assert(r.status === 404, 'owner B 访问 A 的服务返回 404');
+
+    // MCP 端点鉴权
+    const mcpPath = '/mcp/' + slug;
+    r = await request(port, 'POST', mcpPath, { body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } });
+    assert(r.status === 401, 'MCP 端点无 Key 返回 401');
+    r = await request(port, 'POST', mcpPath, {
+      headers: { Authorization: 'Bearer wrong-key' },
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }
+    });
+    assert(r.status === 401, 'MCP 端点错误 Key 返回 401');
+
+    const AUTH = { Authorization: 'Bearer ' + apiKey };
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }
+    });
+    assert(r.status === 200 && r.json.result.serverInfo.name, 'MCP initialize 握手成功');
+    assert(r.headers['mcp-session-id'], '响应带 Mcp-Session-Id');
+
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', id: 2, method: 'ping' }
+    });
+    assert(r.status === 200 && r.json.id === 2 && 'result' in r.json, 'MCP ping 成功');
+
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', id: 3, method: 'tools/list' }
+    });
+    const tools = r.json && r.json.result && r.json.result.tools;
+    assert(Array.isArray(tools) && tools.length === r.json.result.tools.length && tools.length > 0, 'MCP tools/list 返回工具');
+    assert(tools.every(t => t.name && t.inputSchema), '每个工具有 name 与 inputSchema');
+
+    // 只读约束：用 lib 直接对比 allowWrite=true/false 的工具数，确认写工具被过滤。
+    const generator = require(path.join(ROOT, 'lib', 'generator'));
+    const specObj = JSON.parse(fs.readFileSync(SPEC, 'utf8'));
+    const readOnlyCount = generator.buildTools(specObj, { allowWrite: false }).length;
+    const writeCount = generator.buildTools(specObj, { allowWrite: true }).length;
+    assert(writeCount > readOnlyCount && tools.length === readOnlyCount,
+      '只读约束生效（默认工具数=' + readOnlyCount + ' < 含写=' + writeCount + '）');
+
+    // 真实调用：tools/call 打到 mock 上游
+    const firstTool = tools[0];
+    // 找一个 GET /pets 类的工具
+    let callTool = firstTool;
+    for (const t of tools) { if (/list|get|pet/i.test(t.name)) { callTool = t; break; } }
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: callTool.name, arguments: {} } }
+    });
+    assert(r.status === 200 && r.json.id === 4, 'MCP tools/call 返回 200');
+    const content = r.json.result && r.json.result.content && r.json.result.content[0];
+    assert(content && content.type === 'text', 'tools/call 返回 text content');
+    let payload;
+    try { payload = JSON.parse(content.text); } catch { payload = null; }
+    assert(payload && typeof payload.status === 'number' && payload.endpoint, '调用结果含 status/endpoint（真实 HTTP 已发出）');
+
+    // 在线测试 API：管理面按 owner key 直接调用工具，走同一生成器逻辑
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/test', {
+      headers: HA,
+      body: { name: callTool.name, arguments: {} }
+    });
+    assert(r.status === 200 && typeof r.json.elapsedMs === 'number', '在线测试 API 返回 200 + 耗时');
+    let testPayload;
+    try {
+      const tc = r.json.content && r.json.content[0];
+      testPayload = tc && JSON.parse(tc.text);
+    } catch (e) { testPayload = null; }
+    assert(testPayload && typeof testPayload.status === 'number',
+      '在线测试真实调用上游成功（含 status）');
+    assert(r.json.isError === false, '在线测试成功时 isError=false');
+
+    // 在线测试：未知工具
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/test', {
+      headers: HA,
+      body: { name: 'no_such_tool', arguments: {} }
+    });
+    assert(r.status === 404, '在线测试未知工具返回 404');
+
+    // 在线测试：owner B 不能用 A 的服务
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/test', {
+      headers: HB,
+      body: { name: callTool.name, arguments: {} }
+    });
+    assert(r.status === 404, '在线测试跨 owner 被拒绝');
+
+    // 在线测试：缺工具名
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/test', {
+      headers: HA, body: { arguments: {} }
+    });
+    assert(r.status === 400, '在线测试缺工具名返回 400');
+
+    // 未知工具
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'no_such_tool', arguments: {} } }
+    });
+    assert(r.status === 200 && r.json.result.isError === true, '调用未知工具返回 isError');
+
+    // 通知消息无需响应（202）
+    r = await request(port, 'POST', mcpPath, {
+      headers: AUTH,
+      body: { jsonrpc: '2.0', method: 'notifications/initialized' }
+    });
+    assert(r.status === 202, '通知返回 202 Accepted');
+
+    // 更新服务
+    r = await request(port, 'PUT', '/api/services/' + serviceId, {
+      headers: HA,
+      body: { name: 'Renamed E2E' }
+    });
+    assert(r.status === 200 && r.json.service.name === 'Renamed E2E', '更新服务名称成功');
+
+    // 密钥轮换
+    r = await request(port, 'POST', '/api/services/' + serviceId + '/rotate-key', { headers: HA });
+    assert(r.status === 200 && r.json.apiKey && r.json.apiKey !== apiKey, '密钥轮换返回新 Key');
+    const newKey = r.json.apiKey;
+    r = await request(port, 'POST', mcpPath, {
+      headers: { Authorization: 'Bearer ' + apiKey },
+      body: { jsonrpc: '2.0', id: 6, method: 'ping' }
+    });
+    assert(r.status === 401, '旧 Key 轮换后失效');
+    r = await request(port, 'POST', mcpPath, {
+      headers: { Authorization: 'Bearer ' + newKey },
+      body: { jsonrpc: '2.0', id: 7, method: 'ping' }
+    });
+    assert(r.status === 200, '新 Key 可用');
+
+    // 额度上限：再生成 2 个后第 4 个应被拒
+    for (let i = 0; i < 2; i++) {
+      await request(port, 'POST', '/api/generate', {
+        headers: HA,
+        body: Object.assign({}, genBody, { slug: 'extra-' + i, name: 'extra-' + i, baseUrl: genBody.baseUrl })
+      });
+    }
+    r = await request(port, 'POST', '/api/generate', { headers: HA, body: Object.assign({}, genBody, { slug: 'over-quota' }) });
+    assert(r.status === 403 && r.json.code === 'QUOTA_EXCEEDED', '超出免费额度返回 403 QUOTA_EXCEEDED');
+
+    // 删除服务
+    r = await request(port, 'DELETE', '/api/services/' + serviceId, { headers: HA });
+    assert(r.status === 200 && r.json.ok === true, '删除服务成功');
+    r = await request(port, 'POST', mcpPath, {
+      headers: { Authorization: 'Bearer ' + newKey },
+      body: { jsonrpc: '2.0', id: 8, method: 'ping' }
+    });
+    assert(r.status === 404, '删除后 MCP 端点 404');
+
+    // 静态首页
+    r = await request(port, 'GET', '/');
+    assert(r.status === 200 && r.text.indexOf('api2mcp Cloud') !== -1, '管理界面首页可访问');
+
+    // UTF-8 校验：确认无编码损坏
+    const htmlBytes = fs.readFileSync(path.join(ROOT, 'public', 'index.html'));
+    assert(htmlBytes.length > 0, '前端页面文件非空');
+    let decoded;
+    try { decoded = new TextDecoder('utf-8', { fatal: true }).decode(htmlBytes); } catch (e) { decoded = null; }
+    assert(decoded !== null && decoded.indexOf('生成 MCP Server') !== -1, '前端页面 UTF-8 合法且中文完好');
+
+  } finally {
+    proc.kill();
+    mock.close();
+    try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { /* EBUSY 容忍 */ }
+  }
+
+  console.log('\n' + pass + '/' + (pass + fail) + ' passed');
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

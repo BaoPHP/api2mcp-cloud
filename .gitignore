@@ -1,0 +1,8 @@
+# 运行时数据（API Key 哈希、生成的 spec、调用统计）不入库
+data/
+
+# 编辑器 / 系统文件
+.DS_Store
+*.swp
+node_modules/
+npm-debug.log*
