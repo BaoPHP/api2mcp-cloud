@@ -6,17 +6,22 @@
 
 ## 核心能力
 
-- **在线生成**：粘贴 OpenAPI JSON → 得到 `/mcp/:slug` 端点
+- **在线生成**：粘贴 OpenAPI JSON，或**从 URL 直接拉取**（服务端抓取 + 校验，内置 SSRF 防护），→ 得到 `/mcp/:slug` 端点
 - **标准协议**：MCP Streamable HTTP（`initialize` / `tools/list` / `tools/call`），主流 AI 客户端可直连
 - **默认只读**：只暴露 GET/HEAD/OPTIONS，写操作需显式开启
-- **密钥安全**：每个端点独立 API Key，服务端只存 SHA-256 哈希，明文仅创建/重置时展示一次
+- **密钥安全**：每个端点独立 API Key，服务端只存 SHA-256 哈希，明文仅创建/重置时展示一次；上游鉴权头支持 `$ENV` 占位符，运行时解析、明文不落盘
 - **用户隔离**：owner key 存浏览器本地，管理 API 按 owner 哈希隔离
 - **真实调用能力**：上游鉴权头、超时、5xx/429 指数退避、结构化错误解析
+- **在线测试**：浏览器里直接对生成的端点逻辑发起真实调用，附最近调用记录
+- **导出独立 server**：把 Cloud 构建好的服务一键下载为自包含 stdio MCP server（内联 spec + 配置 + 生成器，零依赖）
 - **零依赖**：仅用 Node 内置模块，单进程提供管理界面 + API + MCP 端点
 
 ## 免费额度
 
-每个工作区 3 个 MCP Server。这是为后续付费订阅预留的商业化边界。
+- 每个工作区 3 个 MCP Server
+- 每个工作区每月 500 次真实调用（超限返回结构化 `QUOTA_EXCEEDED`，被阻断的调用不计入用量，跨月自动重置）
+
+这是为后续付费订阅预留的商业化边界，两个数值都可用环境变量调整（见下）。
 
 ## 本地运行
 
@@ -27,22 +32,33 @@ node server.js
 
 打开 `http://localhost:3000`。
 
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | 3000 | 监听端口 |
+| `FREE_SERVER_QUOTA` | 3 | 每工作区免费 Server 数 |
+| `FREE_CALLS_PER_MONTH` | 500 | 每工作区每月调用额度，0 = 不限 |
+| `A2M_DATA_DIR` | `./data` | 数据目录 |
+| `A2M_ALLOW_PRIVATE` | 关 | 设为 1 允许 URL 拉取内网地址（仅自托管，默认拒绝回环/私有/链路本地等全部内网段并校验 DNS 解析结果与每一跳重定向） |
+
 ## 测试
 
 ```bash
-node test/smoke.js   # 53 项端到端测试
+node test/smoke.js   # 79 项端到端测试
 ```
 
-覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、**调用统计**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
+覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、**调用统计与最近调用记录**、**月度配额（阻断/不计用量/跨月重置）**、**URL 拉取 SSRF 防护**、**导出独立 server 并真实 stdio 握手调用**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
 
 ## 调用统计
 
 每个服务记录累计调用次数、成功/失败、平均耗时、最近调用时间，以及按来源（MCP 端点 / 在线测试）和按工具分布的明细，用于支撑按量付费与额度升级。
 
 - `GET /api/services/:id/stats` — 查询统计（owner key 鉴权）
+- `GET /api/services/:id/calls` — 最近 50 条调用记录（时间/工具/来源/状态/耗时）
 - 详情接口 `GET /api/services/:id` 也会附带 `stats`
 - 统计存储在 `data/stats.json`，删除服务时一并清理
-- 只统计真正发起的上游调用；未知工具 / 鉴权失败等不计数
+- 只统计真正发起的上游调用；未知工具 / 鉴权失败 / 配额阻断等不计数
 
 ## AI 客户端配置
 
@@ -65,6 +81,7 @@ node test/smoke.js   # 53 项端到端测试
 数据保存在应用内 `data/` 目录（平台原生支持），不涉及任何外部数据库：
 
 - `data/services.json` — 服务元数据（含 owner 哈希、API Key 哈希）
+- `data/stats.json` — 调用统计与记录（独立文件，不与密钥数据混写）
 - `data/specs/<id>.json` — OpenAPI 定义原文
 
 ## License

@@ -60,6 +60,41 @@ function waitReady(port, proc) {
   });
 }
 
+// 对 stdio MCP server 发一批 JSON-RPC 消息，收齐同数量响应后返回（导出产物真实握手用）。
+function runStdioMcp(file, env, messages, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [file], {
+      env: Object.assign({}, process.env, env || {}),
+      stdio: ['pipe', 'pipe', 'ignore']
+    });
+    const out = [];
+    let buf = '', done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      proc.kill();
+      resolve(out);
+    }
+    const timer = setTimeout(finish, timeoutMs || 12000);
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', chunk => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        try { out.push(JSON.parse(line)); } catch (e) { /* 忽略非协议行 */ }
+        if (out.length >= messages.length) finish();
+      }
+    });
+    proc.on('error', reject);
+    proc.on('exit', () => setTimeout(finish, 100));
+    for (const m of messages) proc.stdin.write(JSON.stringify(m) + '\n');
+  });
+}
+
 async function main() {
   // 用临时数据目录，避免污染真实数据：复制 server 与 lib 到临时目录运行
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'api2mcp-cloud-e2e-'));
@@ -71,6 +106,8 @@ async function main() {
   // 启动一个 mock 上游 API
   const mock = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/openapi.json') { res.writeHead(200); res.end(fs.readFileSync(SPEC)); return; }
+    if (req.url === '/badjson.txt') { res.writeHead(200); res.end('not json at all'); return; }
     if (req.url.startsWith('/pets') && req.method === 'GET') {
       res.writeHead(200);
       res.end(JSON.stringify([{ id: 1, name: 'Rex' }, { id: 2, name: 'Fido' }]));
@@ -263,6 +300,71 @@ async function main() {
     assert(r.json.stats.total === 3 && r.json.stats.bySource.test === 2,
       '再次调用后 total=3 / test=2（统计累加）');
 
+    // ---- 最近调用记录 API ----
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/calls', { headers: HA });
+    assert(r.status === 200 && Array.isArray(r.json.calls) && r.json.calls.length === 3,
+      '调用记录返回 3 条（与有效调用数一致），实际=' + ((r.json && r.json.calls) || []).length);
+    assert(r.json.calls && r.json.calls[0] && r.json.calls[0].source === 'test' &&
+      r.json.calls[0].name === callTool.name && typeof r.json.calls[0].ms === 'number' &&
+      r.json.calls[0].ok === true,
+      '调用记录最新一条字段完整（时间/工具/来源/状态/耗时）');
+    assert(/^\d{4}-\d{2}$/.test(r.json.month || '') && r.json.monthCalls === 3,
+      '调用记录附 month / monthCalls');
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/calls', { headers: HB });
+    assert(r.status === 404, '调用记录跨 owner 被拒绝');
+
+    // ---- URL 拉取：默认 SSRF 防护 ----
+    r = await request(port, 'POST', '/api/fetch-spec', {
+      headers: HA, body: { url: 'http://127.0.0.1:' + mockPort + '/openapi.json' }
+    });
+    assert(r.status === 400 && String(r.json.error || '').indexOf('内网') !== -1,
+      'fetch-spec 默认拦截回环地址');
+    r = await request(port, 'POST', '/api/fetch-spec', {
+      headers: HA, body: { url: 'http://localhost:9/x.json' }
+    });
+    assert(r.status === 400, 'fetch-spec 拦截 localhost 主机名');
+    r = await request(port, 'POST', '/api/fetch-spec', {
+      headers: HA, body: { url: 'file:///etc/passwd' }
+    });
+    assert(r.status === 400 && String(r.json.error || '').indexOf('http/https') !== -1,
+      'fetch-spec 拒绝非 http/https 协议');
+    r = await request(port, 'POST', '/api/fetch-spec', { headers: HA, body: {} });
+    assert(r.status === 400, 'fetch-spec 缺 url 返回 400');
+
+    // ---- 导出独立 server：内容检查 + 真实 stdio 握手调用 ----
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/export', { headers: HA });
+    assert(r.status === 200 && /\.mcp\.js/.test(r.headers['content-disposition'] || ''),
+      'export 返回附件文件名 .mcp.js');
+    const exportCode = r.text || '';
+    assert(exportCode.indexOf('EMBEDDED_SPEC') !== -1 && exportCode.indexOf('buildTools') !== -1,
+      '导出文件内联了生成器与 spec');
+    assert(exportCode.indexOf('SECRET_SHOULD_NOT_LEAK') === -1 &&
+      exportCode.indexOf('$E2E_TEST_SECRET') !== -1,
+      '导出文件保留 $ENV 模板、不含明文密钥');
+    r = await request(port, 'GET', '/api/services/' + serviceId + '/export', { headers: HB });
+    assert(r.status === 404, 'export 跨 owner 被拒绝');
+
+    const exportFile = path.join(tmp, 'export-server.js');
+    fs.writeFileSync(exportFile, exportCode, 'utf8');
+    const stdioResp = await runStdioMcp(exportFile, { E2E_TEST_SECRET: 'SECRET_SHOULD_NOT_LEAK' }, [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: callTool.name, arguments: {} } }
+    ]);
+    const initR = stdioResp.find(x => x.id === 1);
+    const listR = stdioResp.find(x => x.id === 2);
+    const callR = stdioResp.find(x => x.id === 3);
+    assert(initR && initR.result && initR.result.serverInfo && initR.result.serverInfo.name,
+      '导出 server：stdio initialize 握手成功');
+    assert(listR && listR.result && Array.isArray(listR.result.tools) &&
+      listR.result.tools.length === readOnlyCount,
+      '导出 server：tools/list 工具数与 Cloud 端一致（' + readOnlyCount + '）');
+    const callText = callR && callR.result && callR.result.content && callR.result.content[0];
+    let callPayload = null;
+    try { callPayload = callText && JSON.parse(callText.text); } catch (e) {}
+    assert(callR && !callR.result.isError && callPayload && typeof callPayload.status === 'number',
+      '导出 server：tools/call 真实打到 mock 上游（$ENV 密钥运行时解析生效）');
+
     // 未知工具
     r = await request(port, 'POST', mcpPath, {
       headers: AUTH,
@@ -320,6 +422,95 @@ async function main() {
       body: { jsonrpc: '2.0', id: 8, method: 'ping' }
     });
     assert(r.status === 404, '删除后 MCP 端点 404');
+
+    // ---- 月度调用配额（独立子进程：FREE_CALLS_PER_MONTH=2 + 独立数据目录）----
+    const dirC = fs.mkdtempSync(path.join(os.tmpdir(), 'a2mc-quota-'));
+    const portC = await freePort();
+    const procC = spawn(process.execPath, [path.join(tmp, 'server.js')], {
+      env: Object.assign({}, process.env, {
+        PORT: String(portC), A2M_DATA_DIR: dirC, FREE_CALLS_PER_MONTH: '2',
+        E2E_TEST_SECRET: 'S3CRET_C'
+      }),
+      stdio: ['ignore', 'ignore', 'ignore']
+    });
+    try {
+      await waitReady(portC, procC);
+      r = await request(portC, 'POST', '/api/generate', {
+        headers: HA, body: Object.assign({}, genBody, { name: 'QuotaSvc', slug: 'quota-svc' })
+      });
+      assert(r.status === 201, '配额子进程：生成服务成功');
+      const QA = { Authorization: 'Bearer ' + r.json.apiKey };
+      const qPath = '/mcp/quota-svc';
+      let blocked = null;
+      for (let i = 1; i <= 3; i++) {
+        const rr = await request(portC, 'POST', qPath, {
+          headers: QA,
+          body: { jsonrpc: '2.0', id: 10 + i, method: 'tools/call', params: { name: callTool.name, arguments: {} } }
+        });
+        if (rr.json && rr.json.result && rr.json.result.isError) blocked = rr.json.result;
+      }
+      assert(blocked !== null, '配额：第 3 次 MCP 调用被阻断');
+      let blockPayload = null;
+      try { blockPayload = JSON.parse(blocked.content[0].text); } catch (e) {}
+      assert(blockPayload && blockPayload.error === 'QUOTA_EXCEEDED' &&
+        blockPayload.used === 2 && blockPayload.limit === 2,
+        '配额：阻断返回结构化 QUOTA_EXCEEDED（used=2 / limit=2）');
+      r = await request(portC, 'GET', '/api/services', { headers: HA });
+      assert(r.json.quota && r.json.quota.callsPerMonth === 2 &&
+        r.json.quota.callsUsed === 2 && r.json.quota.callsRemaining === 0,
+        '配额：列表 API 显示 callsUsed=2 / callsRemaining=0');
+      const qId = r.json.services[0].id;
+      r = await request(portC, 'GET', '/api/services/' + qId + '/stats', { headers: HA });
+      assert(r.json.stats.total === 2, '配额：被阻断的调用不计入用量（total 仍为 2）');
+      // 跨月重置：把 stats 的 month 改成过去的月份 → 额度视为已重置
+      const statsCFile = path.join(dirC, 'stats.json');
+      const statsC = JSON.parse(fs.readFileSync(statsCFile, 'utf8'));
+      statsC[qId].month = '2020-01';
+      fs.writeFileSync(statsCFile, JSON.stringify(statsC), 'utf8');
+      r = await request(portC, 'POST', qPath, {
+        headers: QA,
+        body: { jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: callTool.name, arguments: {} } }
+      });
+      assert(r.status === 200 && r.json.result && !r.json.result.isError,
+        '配额：跨月后自动恢复（调用成功）');
+      r = await request(portC, 'GET', '/api/services', { headers: HA });
+      assert(r.json.quota.callsUsed === 1, '配额：跨月后 monthCalls 重新从 1 计');
+    } finally {
+      procC.kill();
+      try { fs.rmSync(dirC, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) {}
+    }
+
+    // ---- URL 拉取：自托管豁免 A2M_ALLOW_PRIVATE=1（独立子进程）----
+    const dirD = fs.mkdtempSync(path.join(os.tmpdir(), 'a2mc-fetch-'));
+    const portD = await freePort();
+    const procD = spawn(process.execPath, [path.join(tmp, 'server.js')], {
+      env: Object.assign({}, process.env, {
+        PORT: String(portD), A2M_DATA_DIR: dirD, A2M_ALLOW_PRIVATE: '1'
+      }),
+      stdio: ['ignore', 'ignore', 'ignore']
+    });
+    try {
+      await waitReady(portD, procD);
+      r = await request(portD, 'POST', '/api/fetch-spec', {
+        headers: HA, body: { url: 'http://127.0.0.1:' + mockPort + '/openapi.json' }
+      });
+      assert(r.status === 200 && r.json.title === 'Swagger Petstore - OpenAPI 3.0' && r.json.pathCount === 13,
+        'allow-private：回环 URL 拉取成功并解析出元信息');
+      assert(r.json.specText && JSON.parse(r.json.specText).openapi,
+        'allow-private：specText 是合法 OpenAPI JSON');
+      r = await request(portD, 'POST', '/api/fetch-spec', {
+        headers: HA, body: { url: 'ftp://example.com/y.json' }
+      });
+      assert(r.status === 400, 'allow-private：仍拦截非 http/https 协议');
+      r = await request(portD, 'POST', '/api/fetch-spec', {
+        headers: HA, body: { url: 'http://127.0.0.1:' + mockPort + '/badjson.txt' }
+      });
+      assert(r.status === 400 && String(r.json.error || '').indexOf('JSON') !== -1,
+        'allow-private：非 JSON 内容报解析错误');
+    } finally {
+      procD.kill();
+      try { fs.rmSync(dirD, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) {}
+    }
 
     // 静态首页
     r = await request(port, 'GET', '/');

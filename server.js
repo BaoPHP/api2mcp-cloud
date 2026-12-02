@@ -12,12 +12,23 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const net = require('net');
+const dns = require('dns').promises;
 const generator = require('./lib/generator');
 const store = require('./lib/store');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const FREE_QUOTA = 3;
+const FREE_QUOTA = parseInt(process.env.FREE_SERVER_QUOTA, 10) > 0
+  ? parseInt(process.env.FREE_SERVER_QUOTA, 10) : 3;
+// 每 owner（工作区）每月真实调用额度。0 表示不限制。测试/在线调用均计入统计，
+// 但只有 MCP 外部调用会被阻断——管理面测试是 owner 自己的排障行为。
+const FREE_CALLS_PER_MONTH = (() => {
+  const v = parseInt(process.env.FREE_CALLS_PER_MONTH, 10);
+  return Number.isFinite(v) && v >= 0 ? v : 500;
+})();
+// URL 拉取 spec 的 SSRF 防护。默认禁止内网地址；自托管可显式放开。
+const ALLOW_PRIVATE_SPEC = process.env.A2M_ALLOW_PRIVATE === '1';
 
 // ---------------------------------------------------------------------------
 // HTTP 工具
@@ -103,10 +114,19 @@ function runtimeConfig(record) {
 async function apiListServices(req, res) {
   const oh = ownerHashFromReq(req);
   if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
-  const list = store.readServices()
-    .filter(s => s.ownerHash === oh)
-    .map(store.publicView);
-  return json(res, 200, { services: list, quota: FREE_QUOTA });
+  const owned = store.readServices().filter(s => s.ownerHash === oh);
+  const callsUsed = store.ownerMonthCalls(oh);
+  return json(res, 200, {
+    services: owned.map(store.publicView),
+    quota: {
+      servers: FREE_QUOTA,
+      serversUsed: owned.length,
+      callsPerMonth: FREE_CALLS_PER_MONTH,
+      callsUsed,
+      callsRemaining: FREE_CALLS_PER_MONTH === 0 ? null : Math.max(0, FREE_CALLS_PER_MONTH - callsUsed),
+      month: store.currentMonth()
+    }
+  });
 }
 
 async function apiGenerate(req, res) {
@@ -285,6 +305,253 @@ async function apiTestTool(req, res, id) {
 }
 
 // ---------------------------------------------------------------------------
+// URL 拉取 spec（带 SSRF 防护）
+// ---------------------------------------------------------------------------
+
+// 判断 IP 是否为内网/特殊地址。无法识别的一律按内网处理（保守策略）。
+function isPrivateAddress(ip) {
+  if (net.isIPv4(ip)) {
+    const o = ip.split('.').map(Number);
+    if (o[0] === 0 || o[0] === 10 || o[0] === 127) return true;          // 保留 / 私有 / 回环
+    if (o[0] === 169 && o[1] === 254) return true;                        // 链路本地（含 169.254.169.254 元数据）
+    if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return true;            // 私有
+    if (o[0] === 192 && o[1] === 168) return true;                        // 私有
+    if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return true;           // CGNAT
+    if (o[0] >= 224) return true;                                         // 组播 / 保留
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const v = ip.toLowerCase();
+    if (v === '::' || v === '::1') return true;
+    if (v.startsWith('fe80') || v.startsWith('fc') || v.startsWith('fd')) return true; // 链路本地 / ULA
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);               // IPv4 映射
+    if (mapped) return isPrivateAddress(mapped[1]);
+    if (v.includes('::ffff:')) {
+      const hexPart = v.split('::ffff:')[1];
+      if (hexPart && /^[0-9a-f:]+$/.test(hexPart)) return true;           // 十六进制形式的映射，保守拦截
+    }
+    return false;
+  }
+  return true;
+}
+
+// 校验 URL 协议 + 目标地址。返回归一化后的 WHATWG URL。
+async function assertSpecUrlAllowed(rawUrl) {
+  let u;
+  try { u = new URL(String(rawUrl)); } catch { throw new Error('URL 无效'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('仅允许 http/https 协议');
+  if (u.username || u.password) throw new Error('URL 不允许携带凭证信息');
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (!host) throw new Error('URL 缺少主机名');
+  if (ALLOW_PRIVATE_SPEC) return u;
+  if (host === 'localhost' || /\.(local|internal|intranet|localdomain)$/i.test(host) || !host.includes('.')) {
+    throw new Error('目标主机名解析为内网地址');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateAddress(host)) throw new Error('目标主机名解析为内网地址');
+    return u;
+  }
+  let addrs;
+  try { addrs = await dns.lookup(host, { all: true }); }
+  catch { throw new Error('域名解析失败'); }
+  if (!addrs.length) throw new Error('域名解析失败');
+  for (const a of addrs) {
+    if (isPrivateAddress(a.address)) throw new Error('目标主机名解析为内网地址');
+  }
+  return u;
+}
+
+async function apiFetchSpec(req, res) {
+  const body = await readJson(req);
+  if (!body || !body.url) return json(res, 400, { error: '缺少 url' });
+
+  let target;
+  try { target = new URL(String(body.url)); } catch { return json(res, 400, { error: 'URL 无效' }); }
+  const MAX_SPEC_BYTES = 5 * 1024 * 1024;
+  let hops = 0;
+
+  for (;;) {
+    try { target = await assertSpecUrlAllowed(target); }
+    catch (e) { return json(res, 400, { error: `URL 被安全策略拒绝：${e.message}` }); }
+
+    let upstream;
+    try {
+      upstream = await fetch(target, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+        headers: { 'User-Agent': 'api2mcp-cloud/fetch-spec', 'Accept': 'application/json;q=0.9,*/*;q=0.5' }
+      });
+    } catch (e) {
+      return json(res, 400, { error: `拉取上游失败：${e.message}` });
+    }
+
+    if ([301, 302, 303, 307, 308].includes(upstream.status)) {
+      if (upstream.body) upstream.body.cancel().catch(() => {});
+      const loc = upstream.headers.get('location');
+      if (!loc) return json(res, 400, { error: '重定向缺少 Location' });
+      if (hops >= 3) return json(res, 400, { error: '重定向次数过多（上限 3 次）' });
+      hops += 1;
+      try { target = new URL(loc, target); } catch { return json(res, 400, { error: '重定向地址无效' }); }
+      continue; // 每一跳重新过 SSRF 校验
+    }
+
+    if (!upstream.ok) return json(res, 400, { error: `上游返回 HTTP ${upstream.status}` });
+    const text = await upstream.text();
+    if (Buffer.byteLength(text) > MAX_SPEC_BYTES) return json(res, 400, { error: 'spec 过大（上限 5MB）' });
+
+    let spec;
+    try { spec = JSON.parse(text); }
+    catch { return json(res, 400, { error: 'URL 内容不是合法 JSON（当前仅支持 JSON 格式的 OpenAPI）' }); }
+    let meta;
+    try { meta = generator.validateSpec(spec); }
+    catch (e) { return json(res, 400, { error: `spec 校验失败：${e.message}` }); }
+
+    generator.log(`fetch-spec ok: ${target.href} (${meta.title})`);
+    return json(res, 200, {
+      title: meta.title, version: meta.version,
+      openapi: spec.openapi || spec.swagger,
+      pathCount: meta.pathCount, serverUrl: meta.serverUrl,
+      specUrl: target.href, specText: text
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 调用记录与独立 server 导出
+// ---------------------------------------------------------------------------
+
+async function apiGetCalls(req, res, id) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const record = store.getService(id);
+  if (!record || record.ownerHash !== oh) return json(res, 404, { error: '服务不存在' });
+  const stats = store.getStats(id);
+  return json(res, 200, { id, month: stats.month, monthCalls: stats.monthCalls, calls: stats.log || [] });
+}
+
+// 把 Cloud 服务导出为自包含的 stdio MCP server（单文件，内联 generator 源码 +
+// spec + config）。$ENV 模板原样保留，运行时才解析——与本地版行为一致。
+function buildExportFile(record, spec, generatorSrc) {
+  const cfgJson = JSON.stringify(record.config, null, 2);
+  const specJson = JSON.stringify(spec);
+  return [
+    '#!/usr/bin/env node',
+    "'use strict';",
+    '// ---------------------------------------------------------------------------',
+    `// ${record.name} — 独立 MCP stdio server（由 api2mcp Cloud v${generator.SERVER_VERSION} 导出）`,
+    `// slug: ${record.slug}   导出时间: ${new Date().toISOString()}`,
+    '// 零依赖，Node >= 18。每条 JSON-RPC 消息一行，以 \\n 分隔；stdout 仅协议消息。',
+    '// headers 中的 $ENV 占位符在调用瞬间从环境变量解析，明文不落盘。',
+    '// 客户端配置：{ "mcpServers": { "' + record.slug + '": { "command": "node", "args": ["<本文件路径>"] } } }',
+    '// ---------------------------------------------------------------------------',
+    '',
+    `const EMBEDDED_SPEC = ${specJson};`,
+    `const EMBEDDED_CONFIG = ${cfgJson};`,
+    '',
+    '// 内联生成器（api2mcp Cloud lib/generator.js）',
+    'const generator = (function () {',
+    'const module = { exports: {} };',
+    generatorSrc.replace(/^'use strict';?/m, ''),
+    'return module.exports;',
+    '})();',
+    '',
+    '// $ENV 模板运行时解析',
+    'function resolveHeaders(headers) {',
+    '  const out = {};',
+    '  for (const [k, v] of Object.entries(headers || {})) {',
+    '    if (typeof v === \'string\' && v.includes(\'$\')) {',
+    '      out[k] = v.replace(/\\$([A-Za-z_][A-Za-z0-9_]*)/g, (_, name) => {',
+    '        const val = process.env[name];',
+    '        if (val === undefined) throw new Error(`环境变量 ${name} 未设置`);',
+    '        return val;',
+    '      });',
+    '    } else out[k] = v;',
+    '  }',
+    '  return out;',
+    '}',
+    'function runtimeConfig() {',
+    '  return Object.assign({}, EMBEDDED_CONFIG, { headers: resolveHeaders(EMBEDDED_CONFIG.headers) });',
+    '}',
+    '',
+    'const tools = generator.buildTools(EMBEDDED_SPEC, EMBEDDED_CONFIG);',
+    'const byName = new Map(tools.map(t => [t.name, t]));',
+    '',
+    'function emit(obj) { process.stdout.write(JSON.stringify(obj) + \'\\n\'); }',
+    'function mcpError(id, code, message) { return { jsonrpc: \'2.0\', id: id === undefined ? null : id, error: { code, message } }; }',
+    'function mcpOk(id, result) { return { jsonrpc: \'2.0\', id, result }; }',
+    '',
+    'async function handleMessage(msg) {',
+    '  if (!msg || typeof msg !== \'object\') return mcpError(null, -32600, \'Invalid Request\');',
+    '  const id = msg.id;',
+    '  if (msg.method && msg.method.startsWith(\'notifications/\')) return null;',
+    '  switch (msg.method) {',
+    '    case \'initialize\':',
+    '      return mcpOk(id, {',
+    '        protocolVersion: (msg.params && msg.params.protocolVersion) || generator.PROTOCOL_VERSION,',
+    '        capabilities: { tools: {} },',
+    '        serverInfo: { name: EMBEDDED_CONFIG.name || \'api2mcp-export\', version: generator.SERVER_VERSION }',
+    '      });',
+    '    case \'ping\': return mcpOk(id, {});',
+    '    case \'tools/list\':',
+    '      return mcpOk(id, { tools: tools.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });',
+    '    case \'tools/call\': {',
+    '      const name = msg.params && msg.params.name;',
+    '      const args = (msg.params && msg.params.arguments) || {};',
+    '      const tool = byName.get(name);',
+    '      if (!tool) return mcpOk(id, { content: [{ type: \'text\', text: `未知工具：${name}` }], isError: true });',
+    '      let config;',
+    '      try { config = runtimeConfig(); }',
+    '      catch (e) { return mcpOk(id, { content: [{ type: \'text\', text: JSON.stringify({ error: e.message }) }], isError: true }); }',
+    '      let result;',
+    '      try { result = await generator.invoke(tool, args, config); }',
+    '      catch (e) { result = { content: [{ type: \'text\', text: JSON.stringify({ error: e.message }) }], isError: true }; }',
+    '      return mcpOk(id, result);',
+    '    }',
+    '    default:',
+    '      return mcpError(id, -32601, `Method not found: ${msg.method}`);',
+    '  }',
+    '}',
+    '',
+    'let buffer = \'\';',
+    'process.stdin.setEncoding(\'utf8\');',
+    'process.stdin.on(\'data\', chunk => {',
+    '  buffer += chunk;',
+    '  let idx;',
+    '  while ((idx = buffer.indexOf(\'\\n\')) >= 0) {',
+    '    const line = buffer.slice(0, idx).trim();',
+    '    buffer = buffer.slice(idx + 1);',
+    '    if (!line) continue;',
+    '    let msg;',
+    '    try { msg = JSON.parse(line); }',
+    '    catch (e) { emit(mcpError(null, -32700, `Parse error: ${e.message}`)); continue; }',
+    '    handleMessage(msg).then(out => { if (out) emit(out); })',
+    '      .catch(e => emit(mcpError(msg && msg.id, -32603, `Internal error: ${e.message}`)));',
+    '  }',
+    '});',
+    'process.stdin.on(\'end\', () => process.exit(0));',
+    'generator.log(`standalone server ready: ${tools.length} tools, baseUrl=${EMBEDDED_CONFIG.baseUrl}`);',
+    ''
+  ].join('\n');
+}
+
+async function apiExportService(req, res, id) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const record = store.getService(id);
+  if (!record || record.ownerHash !== oh) return json(res, 404, { error: '服务不存在' });
+  const spec = store.readSpec(id);
+  if (!spec) return json(res, 500, { error: 'spec 丢失' });
+  const genSrc = fs.readFileSync(path.join(__dirname, 'lib', 'generator.js'), 'utf8');
+  const file = buildExportFile(record, spec, genSrc);
+  res.writeHead(200, {
+    'Content-Type': 'application/javascript; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${record.slug}.mcp.js"`,
+    'Cache-Control': 'no-store'
+  });
+  return res.end(file);
+}
+
+// ---------------------------------------------------------------------------
 // MCP Streamable HTTP 端点
 // ---------------------------------------------------------------------------
 
@@ -327,6 +594,18 @@ async function handleMcpMessage(msg, ctx) {
       const args = (msg.params && msg.params.arguments) || {};
       const tool = ctx.byName.get(name);
       if (!tool) return mcpOk(id, { content: [{ type: 'text', text: `未知工具：${name}` }], isError: true });
+      // 月度调用配额闸门：超限直接拒绝，不打上游、不计入用量。
+      const used = store.ownerMonthCalls(ctx.record.ownerHash);
+      if (FREE_CALLS_PER_MONTH > 0 && used >= FREE_CALLS_PER_MONTH) {
+        return mcpOk(id, {
+          content: [{ type: 'text', text: JSON.stringify({
+            error: 'QUOTA_EXCEEDED',
+            message: `本月调用额度（${FREE_CALLS_PER_MONTH} 次）已用完。升级计划以解锁更多调用，或删除闲置服务。`,
+            used, limit: FREE_CALLS_PER_MONTH, resetPolicy: '每月 1 日重置'
+          }, null, 2) }],
+          isError: true
+        });
+      }
       const started = Date.now();
       let result;
       try {
@@ -467,12 +746,19 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
     if (p === '/api/generate' && req.method === 'POST') return await apiGenerate(req, res);
+    if (p === '/api/fetch-spec' && req.method === 'POST') return await apiFetchSpec(req, res);
 
     const testMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/test$/.exec(p);
     if (testMatch && req.method === 'POST') return await apiTestTool(req, res, testMatch[1]);
 
     const statsMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/stats$/.exec(p);
     if (statsMatch && req.method === 'GET') return await apiGetStats(req, res, statsMatch[1]);
+
+    const callsMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/calls$/.exec(p);
+    if (callsMatch && req.method === 'GET') return await apiGetCalls(req, res, callsMatch[1]);
+
+    const exportMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/export$/.exec(p);
+    if (exportMatch && req.method === 'GET') return await apiExportService(req, res, exportMatch[1]);
 
     const svcMatch = /^\/api\/services\/([a-zA-Z0-9]+)(\/rotate-key)?$/.exec(p);
     if (svcMatch) {

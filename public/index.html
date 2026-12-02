@@ -217,6 +217,13 @@
   .tester .result-box pre.code { max-height: 320px; overflow: auto; }
   .tool-item .tname.selectable { cursor: pointer; }
   .tool-item .tname.selectable:hover { color: var(--brand); text-decoration: underline; }
+  .calls-wrap { margin-top: 12px; }
+  .calls-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  table.calls { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.calls th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.calls td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.calls td.none { color: var(--faint); text-align: center; padding: 14px; }
+  table.calls .mono { font-family: ui-monospace, Consolas, monospace; }
 
   .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 4px 0 18px; }
   .stat-card { background: var(--brand-soft); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
@@ -330,6 +337,13 @@
         <input type="file" id="fileInput" accept=".json,application/json" class="hidden">
       </div>
       <div class="field">
+        <label>从 URL 拉取 <span class="desc">服务端抓取并校验（禁止内网地址）</span></label>
+        <div style="display:flex;gap:8px">
+          <input type="url" id="specUrl" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" style="flex:1">
+          <button class="btn" id="btnFetchUrl">拉取</button>
+        </div>
+      </div>
+      <div class="field">
         <label>OpenAPI JSON</label>
         <textarea id="specText" placeholder='{ "openapi": "3.0.0", "info": {...}, "paths": {...} }'></textarea>
       </div>
@@ -435,9 +449,14 @@
   <!-- 我的服务视图 -->
   <div id="viewMine" class="hidden">
     <div class="quota-bar">
-      <span>免费额度</span>
+      <span>Server 额度</span>
       <div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%"></div></div>
       <span id="quotaText">0 / 3</span>
+    </div>
+    <div class="quota-bar">
+      <span>本月调用</span>
+      <div class="quota-track"><div class="quota-fill" id="callFill" style="width:0%"></div></div>
+      <span id="callText">— / —</span>
     </div>
     <div id="svcList"></div>
   </div>
@@ -566,10 +585,22 @@
   function loadServices() {
     api('/api/services', 'GET').then(function (data) {
       var list = data.services || [];
-      var quota = data.quota || 3;
+      var quota = data.quota || {};
+      var sq = quota.servers || 3;
       $('mineCount').textContent = '(' + list.length + ')';
-      $('quotaText').textContent = list.length + ' / ' + quota;
-      $('quotaFill').style.width = Math.min(100, list.length / quota * 100) + '%';
+      $('quotaText').textContent = (quota.serversUsed != null ? quota.serversUsed : list.length) + ' / ' + sq;
+      $('quotaFill').style.width = Math.min(100, list.length / sq * 100) + '%';
+
+      var cpm = quota.callsPerMonth, cu = quota.callsUsed || 0;
+      if (cpm > 0) {
+        $('callText').textContent = cu + ' / ' + cpm;
+        $('callFill').style.width = Math.min(100, cu / cpm * 100) + '%';
+        if (cu >= cpm) $('callFill').style.background = 'var(--danger)';
+        else $('callFill').style.background = '';
+      } else {
+        $('callText').textContent = cu + ' / 不限';
+        $('callFill').style.width = '0%';
+      }
 
       if (!list.length) {
         $('svcList').innerHTML = '<div class="empty"><div class="big">还没有 MCP 服务</div><div>切到「生成服务」，粘贴一份 OpenAPI spec 开始。</div></div>';
@@ -598,6 +629,22 @@
     }).catch(function (e) { showMsg(e.message, 'err'); });
   }
 
+  // 最近调用表格（详情初始渲染 + refreshStats 后更新共用）。
+  function callsTableHtml(id, calls) {
+    var head = '<table class="calls" data-calls-for="' + escapeHtml(id) + '"><thead><tr><th>时间</th><th>工具</th><th>来源</th><th>状态</th><th>耗时</th></tr></thead><tbody>';
+    if (!calls.length) return head + '<tr><td colspan="5" class="none">暂无调用记录</td></tr></tbody></table>';
+    var rows = '';
+    for (var i = 0; i < Math.min(calls.length, 10); i++) {
+      var c = calls[i];
+      rows += '<tr><td>' + escapeHtml(new Date(c.at).toLocaleTimeString()) + '</td>' +
+        '<td class="mono">' + escapeHtml(c.name) + '</td>' +
+        '<td>' + escapeHtml(c.source) + '</td>' +
+        '<td style="color:' + (c.ok ? 'var(--ok)' : 'var(--danger)') + '">' + (c.ok ? '成功' : '失败') + '</td>' +
+        '<td>' + c.ms + 'ms</td></tr>';
+    }
+    return head + rows + '</tbody></table>';
+  }
+
   function showDetail(id) {
     api('/api/services/' + encodeURIComponent(id), 'GET').then(function (data) {
       var s = data.service;
@@ -623,6 +670,9 @@
           '<div class="stat-card"><div class="num">' + (stats.avgMs || 0) + 'ms</div><div class="lbl">平均耗时</div></div>' +
         '</div>' +
         '<div class="stat-foot">最近调用：' + escapeHtml(last) + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次</div>' +
+        '<div class="calls-wrap"><div class="calls-head"><h4 style="margin:0">最近调用</h4>' +
+        '<button class="btn sm" data-act="export" data-id="' + escapeHtml(s.id) + '">导出独立 Server</button></div>' +
+        callsTableHtml(s.id, stats.log || []) + '</div>' +
         '<h3>工具列表</h3>' +
         '<p class="hint">base URL: ' + escapeHtml(s.config.baseUrl) + ' · 工具数: ' + tools.length + '</p>' +
         '<div class="tool-list">';
@@ -688,6 +738,12 @@
         var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
         foot.textContent = '最近调用：' + last + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次';
       }
+      var table = root.querySelector('[data-calls-for="' + id + '"]');
+      if (table) {
+        var tmp = document.createElement('div');
+        tmp.innerHTML = callsTableHtml(id, stats.log || []);
+        table.parentNode.replaceChild(tmp.firstChild, table);
+      }
     }).catch(function () { /* 刷新失败不影响主流程 */ });
   }
 
@@ -736,6 +792,24 @@
   });
 
   $('btnChoose').addEventListener('click', function () { $('fileInput').click(); });
+
+  // 从 URL 拉取 spec：服务端抓取 + SSRF 防护 + OpenAPI 校验，成功后回填表单。
+  $('btnFetchUrl').addEventListener('click', function () {
+    clearMsg();
+    var u = $('specUrl').value.trim();
+    if (!u) { showMsg('请先填写 spec URL。', 'err'); return; }
+    var btn = $('btnFetchUrl');
+    btn.disabled = true; btn.textContent = '拉取中…';
+    api('/api/fetch-spec', 'POST', { url: u }).then(function (data) {
+      $('specText').value = data.specText;
+      $('specFile').value = '';
+      if (data.serverUrl && !$('cfgBaseUrl').value.trim()) $('cfgBaseUrl').value = data.serverUrl;
+      if (data.title && !$('cfgName').value.trim()) $('cfgName').value = data.title;
+      clearMsg();
+      toast('已拉取「' + data.title + '」· ' + data.pathCount + ' 个路径');
+    }).catch(function (e) { showMsg(e.message, 'err'); })
+      .finally(function () { btn.disabled = false; btn.textContent = '拉取'; });
+  });
   $('fileInput').addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -847,6 +921,23 @@
       var kind = act.getAttribute('data-act');
       if (kind === 'detail') { showDetail(idd); }
       else if (kind === 'run-test') { runTest(idd); }
+      else if (kind === 'export') {
+        // export 需要 X-Owner-Key 头，<a download> 带不了，走 fetch blob。
+        fetch('/api/services/' + encodeURIComponent(idd) + '/export', { headers: { 'X-Owner-Key': ownerKey } })
+          .then(function (r) {
+            if (!r.ok) return r.json().then(function (d) { throw new Error(d.error || ('导出失败 (' + r.status + ')')); });
+            return r.blob();
+          })
+          .then(function (blob) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'api2mcp-export.mcp.js';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
+            toast('已导出独立 server');
+          })
+          .catch(function (err) { showMsg(err.message, 'err'); });
+      }
       else if (kind === 'delete') {
         if (!confirm('确定删除这个 MCP Server？此操作不可恢复。')) return;
         api('/api/services/' + encodeURIComponent(idd), 'DELETE').then(function () { toast('已删除'); loadServices(); })
