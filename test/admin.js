@@ -6,7 +6,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
+
+// owner key → 服务端 ownerHash（与 ownerHashFromReq 的 X-Owner-Key 逻辑一致）
+const ohOf = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
 const PORT = 38944;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -107,15 +111,155 @@ async function waitHealth() {
     const svcRow = (r.data.services || []).find(s => s.slug === 'ops-svc');
     check('服务分类 data', svcRow && svcRow.category === 'data');
 
-    // overview 不泄露敏感字段
+    // overview 不泄露敏感字段（ownerFull 允许出现完整 ownerHash——单向哈希，
+    // 运维端配额/intent 操作契约需要；但绝不含 API Key 哈希或 ac_ 明文）
     const ovText = JSON.stringify(r.data);
     check('overview 不含 apiKeyHash', ovText.indexOf('apiKeyHash') === -1);
-    check('overview 不含完整 ownerHash（64 位）', !/[0-9a-f]{64}/.test(ovText));
+    check('overview 不含 ac_ 密钥', ovText.indexOf('ac_') === -1);
+    check('overview services 行含 id 与 ownerFull', (r.data.services || []).every(s =>
+      typeof s.id === 'string' && s.id.length === 18 && /^[0-9a-f]{64}$/.test(s.ownerFull || '')));
+    check('overview intents 行含 ownerFull', (r.data.intents || []).every(x => /^[0-9a-f]{64}$/.test(x.ownerFull || '')));
 
     // 登出后 token 失效
     await request('/api/admin/logout', { method: 'POST', headers: { 'X-Admin-Token': token } });
     r = await request('/api/admin/overview', { headers: { 'X-Admin-Token': token } });
     check('登出后 overview 401', r.status === 401);
+
+    // ================= 新增管理功能 =================
+    // 各新端点未登录 401
+    r = await request('/api/admin/quotas', { method: 'PUT', body: { ownerHash: ohOf('x'), servers: 4 } });
+    check('未登录 PUT quotas 401', r.status === 401);
+    r = await request('/api/admin/intents', { method: 'POST', body: { ownerHash: ohOf('x'), status: 'granted' } });
+    check('未登录 POST intents 401', r.status === 401);
+    r = await request('/api/admin/services/abc/unpublish', { method: 'POST' });
+    check('未登录 unpublish 401', r.status === 401);
+    r = await request('/api/admin/services/abc/delete', { method: 'POST' });
+    check('未登录 delete 401', r.status === 401);
+    r = await request('/api/admin/events');
+    check('未登录 GET events 401', r.status === 401);
+    r = await request('/api/admin/password', { method: 'POST', body: { oldPassword: 'a', newPassword: 'bbbbbbbb' } });
+    check('未登录 POST password 401', r.status === 401);
+
+    // 重新登录取新 token
+    r = await request('/api/admin/login', { method: 'POST', body: { password: 'admin-pass-123' } });
+    check('重新登录成功', r.status === 200 && r.data.token);
+    const tok = r.data.token;
+    const AH = { 'X-Admin-Token': tok };
+
+    // ---- 1. 按 owner 配额覆盖 ----
+    r = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: 'not-a-hash', servers: 4 } });
+    check('quotas 非法 ownerHash 400', r.status === 400);
+    r = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: ohOf('q-owner'), servers: 0 } });
+    check('quotas servers<1 被拒 400', r.status === 400);
+    r = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: ohOf('q-owner'), servers: 4, callsPerMonth: 1000, note: 'vip' } });
+    check('PUT quotas 成功', r.status === 200 && r.data.ok === true && r.data.quota.servers === 4);
+
+    const spec2 = { openapi: '3.0.0', info: { title: 'Q', version: '1' }, paths: {
+      '/ping': { get: { operationId: 'ping', responses: { 200: { description: 'ok' } } } }
+    } };
+    const QK = { 'X-Owner-Key': 'q-owner' };
+    let qGenOk = 0;
+    for (let i = 0; i < 4; i++) {
+      const rr = await request('/api/generate', { method: 'POST', headers: QK, body: { spec: spec2, name: 'q' + i, slug: 'q-svc-' + i, baseUrl: 'https://jsonplaceholder.typicode.com' } });
+      if (rr.status === 201) qGenOk++;
+    }
+    check('覆盖 owner 可生成 4 个', qGenOk === 4, 'qGenOk=' + qGenOk);
+    r = await request('/api/generate', { method: 'POST', headers: QK, body: { spec: spec2, name: 'q5', slug: 'q-svc-5', baseUrl: 'https://jsonplaceholder.typicode.com' } });
+    check('第 5 个仍 403', r.status === 403 && r.data.code === 'QUOTA_EXCEEDED');
+    r = await request('/api/services', { headers: QK });
+    check('quota.perOwner=true', r.data.quota && r.data.quota.perOwner === true && r.data.quota.servers === 4);
+
+    // 其他 owner 仍默认 3
+    const DK = { 'X-Owner-Key': 'd-owner' };
+    let dGenOk = 0;
+    for (let i = 0; i < 3; i++) {
+      const rr = await request('/api/generate', { method: 'POST', headers: DK, body: { spec: spec2, name: 'd' + i, slug: 'd-svc-' + i, baseUrl: 'https://jsonplaceholder.typicode.com' } });
+      if (rr.status === 201) dGenOk++;
+    }
+    r = await request('/api/generate', { method: 'POST', headers: DK, body: { spec: spec2, name: 'd4', slug: 'd-svc-4', baseUrl: 'https://jsonplaceholder.typicode.com' } });
+    check('默认 owner 第 4 个 403', dGenOk === 3 && r.status === 403);
+    r = await request('/api/services', { headers: DK });
+    check('默认 owner perOwner=false', r.data.quota && r.data.quota.perOwner === false && r.data.quota.servers === 3);
+
+    // ---- 2. callsPerMonth 覆盖 → 第二次真实调用 QUOTA_EXCEEDED ----
+    r = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: ohOf('c-owner'), callsPerMonth: 1 } });
+    check('设置 callsPerMonth=1', r.status === 200 && r.data.quota.callsPerMonth === 1);
+    const CK = { 'X-Owner-Key': 'c-owner' };
+    r = await request('/api/generate', { method: 'POST', headers: CK, body: { spec: spec2, name: 'c1', slug: 'c-svc-1', baseUrl: 'https://jsonplaceholder.typicode.com', timeoutMs: 2000 } });
+    const cId = r.data.service.id; const cKey = r.data.apiKey; const cTool = r.data.tools[0].name;
+    // 用在线测试接口触发第一次计数
+    await request('/api/services/' + cId + '/test', { method: 'POST', headers: CK, body: { name: cTool, arguments: {} } });
+    // 第二次走 MCP 端点 → 配额闸门阻断
+    r = await request('/mcp/c-svc-1', { method: 'POST', headers: { Authorization: 'Bearer ' + cKey }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: cTool, arguments: {} } } });
+    let cBlocked = null; try { cBlocked = JSON.parse(r.data.result.content[0].text); } catch {}
+    check('callsPerMonth=1 第二次 MCP 调用 QUOTA_EXCEEDED', r.data.result && r.data.result.isError && cBlocked && cBlocked.error === 'QUOTA_EXCEEDED' && cBlocked.limit === 1, JSON.stringify(r.data).slice(0, 160));
+
+    // ---- 3. intent 流转 ----
+    const II = { 'X-Owner-Key': 'i-owner' };
+    await request('/api/events', { method: 'POST', headers: II, body: { type: 'upgrade_intent', src: 'github' } });
+    await request('/api/events', { method: 'POST', headers: II, body: { type: 'upgrade_intent', src: 'github' } });
+    r = await request('/api/admin/overview', { headers: AH });
+    const irow = (r.data.intents || []).find(x => x.owner === ohOf('i-owner').slice(0, 8));
+    check('intent 出现且 status=new count=2', irow && irow.status === 'new' && irow.count === 2, JSON.stringify(irow));
+    check('totals 含 intentNew', typeof r.data.totals.intentNew === 'number' && r.data.totals.intentNew >= 1);
+    r = await request('/api/admin/intents', { method: 'POST', headers: AH, body: { ownerHash: ohOf('i-owner'), status: 'granted', note: 'ok' } });
+    check('POST intents granted', r.status === 200 && r.data.intent.status === 'granted');
+    r = await request('/api/admin/intents', { method: 'POST', headers: AH, body: { ownerHash: ohOf('nobody-here-xyz'), status: 'granted' } });
+    check('不存在的 intent 404', r.status === 404);
+    r = await request('/api/admin/intents', { method: 'POST', headers: AH, body: { ownerHash: ohOf('i-owner'), status: 'bogus' } });
+    check('非法 status 400', r.status === 400);
+    r = await request('/api/admin/overview', { headers: AH });
+    const irow2 = (r.data.intents || []).find(x => x.owner === ohOf('i-owner').slice(0, 8));
+    check('overview intent 状态更新为 granted', irow2 && irow2.status === 'granted' && irow2.note === 'ok');
+    check('totals.intentGranted>=1', r.data.totals.intentGranted >= 1);
+
+    // ---- 4. admin unpublish / delete ----
+    r = await request('/api/admin/services/' + svcId + '/unpublish', { method: 'POST', headers: AH });
+    check('admin unpublish 200', r.status === 200 && r.data.ok === true);
+    r = await request('/api/market');
+    check('unpublish 后市场无该服务', !(r.data.services || []).some(s => s.slug === 'ops-svc'));
+    r = await request('/api/admin/services/nonexistent-id/unpublish', { method: 'POST', headers: AH });
+    check('unpublish 不存在 404', r.status === 404);
+    r = await request('/api/admin/services/' + cId + '/delete', { method: 'POST', headers: AH });
+    check('admin delete 200', r.status === 200 && r.data.ok === true);
+    r = await request('/api/services', { headers: CK });
+    check('delete 后 owner 工作区无该服务', !(r.data.services || []).some(s => s.id === cId));
+    r = await request('/api/admin/services/nonexistent-id/delete', { method: 'POST', headers: AH });
+    check('delete 不存在 404', r.status === 404);
+
+    // ---- 5. GET events 脱敏 ----
+    r = await request('/api/admin/events?limit=500', { headers: AH });
+    check('GET events 200 且为数组', r.status === 200 && Array.isArray(r.data.events));
+    const evText = JSON.stringify(r.data);
+    check('events 无 64 位完整 hash', !/[0-9a-f]{64}/.test(evText), evText.slice(0, 120));
+    check('events 无 ac_ 密钥', evText.indexOf('ac_') === -1);
+    check('events 时间倒序', r.data.events.length < 2 || (r.data.events[0].ts >= r.data.events[r.data.events.length - 1].ts));
+    r = await request('/api/admin/events?type=upgrade_intent', { headers: AH });
+    check('events type 过滤', (r.data.events || []).every(e => e.type === 'upgrade_intent'));
+    // 前端趋势图：三个 type 在 limit=500 下均正常返回且各有数据
+    for (const t of ['generate_success', 'quota_exceeded', 'upgrade_intent']) {
+      const rr = await request('/api/admin/events?type=' + t + '&limit=500', { headers: AH });
+      check('events ' + t + ' limit=500 正常', rr.status === 200 && Array.isArray(rr.data.events) && rr.data.events.length > 0 && rr.data.events.every(e => e.type === t), 'n=' + (rr.data.events || []).length);
+    }
+    // 契约闭环：overview 的 ownerFull 可直接用于 PUT quotas / POST intents
+    const ovFull = await request('/api/admin/overview', { headers: AH });
+    const srow = (ovFull.data.services || []).find(s => s.slug === 'd-svc-0');
+    const rr = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: srow.ownerFull, servers: 5 } });
+    check('overview ownerFull 可直接 PUT quotas', rr.status === 200 && rr.data.quota.servers === 5);
+
+    // ---- 6. 修改口令（放最后，会使会话失效）----
+    r = await request('/api/admin/password', { method: 'POST', headers: AH, body: { oldPassword: 'wrong-old-pass', newPassword: 'brand-new-pass-999' } });
+    check('改口令旧口令错 401', r.status === 401);
+    r = await request('/api/admin/password', { method: 'POST', headers: AH, body: { oldPassword: 'admin-pass-123', newPassword: 'short' } });
+    check('改口令新口令过短 400', r.status === 400);
+    r = await request('/api/admin/password', { method: 'POST', headers: AH, body: { oldPassword: 'admin-pass-123', newPassword: 'brand-new-pass-999' } });
+    check('改口令成功 200', r.status === 200 && r.data.ok === true);
+    r = await request('/api/admin/overview', { headers: AH });
+    check('改口令后旧 token 失效 401', r.status === 401);
+    r = await request('/api/admin/login', { method: 'POST', body: { password: 'admin-pass-123' } });
+    check('旧口令不能登录', r.status === 401);
+    r = await request('/api/admin/login', { method: 'POST', body: { password: 'brand-new-pass-999' } });
+    check('新口令可登录', r.status === 200 && r.data.token);
 
     check('运行期无异常 stderr', !/TypeError|Unhandled/.test(stderr), stderr.slice(0, 200));
   } finally {

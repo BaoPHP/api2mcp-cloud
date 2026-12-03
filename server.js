@@ -30,6 +30,20 @@ const FREE_CALLS_PER_MONTH = (() => {
   const v = parseInt(process.env.FREE_CALLS_PER_MONTH, 10);
   return Number.isFinite(v) && v >= 0 ? v : 500;
 })();
+
+// 按 owner 解析生效配额：运维覆盖优先，否则回落到全局默认。
+// 返回 { servers, callsPerMonth }（callsPerMonth=0 表示不限）。
+function effectiveQuota(oh) {
+  const ov = oh ? store.getQuotaOverride(oh) : null;
+  const servers = (ov && Number.isFinite(Number(ov.servers)) && Number(ov.servers) >= 1)
+    ? Number(ov.servers) : FREE_QUOTA;
+  let callsPerMonth = FREE_CALLS_PER_MONTH;
+  if (ov && ov.callsPerMonth !== undefined && ov.callsPerMonth !== null) {
+    const n = Number(ov.callsPerMonth);
+    if (Number.isFinite(n) && n >= 0) callsPerMonth = n;
+  }
+  return { servers, callsPerMonth };
+}
 // URL 拉取 spec 的 SSRF 防护。默认禁止内网地址；自托管可显式放开。
 const ALLOW_PRIVATE_SPEC = process.env.A2M_ALLOW_PRIVATE === '1';
 
@@ -50,7 +64,7 @@ function json(res, status, obj, extraHeaders) {
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Owner-Key, Accept, Mcp-Session-Id');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Owner-Key, X-Admin-Token, Accept, Mcp-Session-Id');
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
 }
 
@@ -229,6 +243,130 @@ async function apiAdminOverview(req, res) {
   return json(res, 200, admin.buildOverview());
 }
 
+// 所有新增 admin 管理路由的统一鉴权：失败即写 401 并返回 false。
+function requireAdmin(req, res) {
+  if (!admin.verifyToken(req.headers['x-admin-token'])) {
+    json(res, 401, { error: '未登录或会话已过期' });
+    return false;
+  }
+  return true;
+}
+
+// 事件 meta 的运维侧二次脱敏：绝不外泄 64 位完整 hash / ac_ 开头的 Key。
+// 正常 meta 不含这些，此处为防御性兜底（历史脏数据 / 未来字段扩展）。
+function sanitizeAdminMeta(meta) {
+  const out = {};
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
+  for (const [k, v] of Object.entries(meta)) {
+    if (typeof v === 'string') {
+      if (/ac_[0-9a-f]{16,}/i.test(v)) continue;                 // API Key
+      if (/^[0-9a-f]{64}$/.test(v)) { out[k] = v.slice(0, 8); continue; } // 完整 hash → 前缀
+      out[k] = v.slice(0, 200);
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+// PUT /api/admin/quotas — 设置某 owner 的配额覆盖。
+async function apiAdminSetQuota(req, res) {
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req).catch(() => ({}));
+  const oh = body && body.ownerHash;
+  if (typeof oh !== 'string' || !/^[0-9a-f]{64}$/.test(oh)) {
+    return json(res, 400, { error: 'ownerHash 无效（需 64 位十六进制）' });
+  }
+  const patch = {};
+  if (body.servers !== undefined && body.servers !== null && body.servers !== '') {
+    const n = Number(body.servers);
+    if (!Number.isInteger(n) || n < 1) return json(res, 400, { error: 'servers 需为 >=1 的整数' });
+    patch.servers = n;
+  }
+  if (body.callsPerMonth !== undefined && body.callsPerMonth !== null && body.callsPerMonth !== '') {
+    const n = Number(body.callsPerMonth);
+    if (!Number.isInteger(n) || n < 0) return json(res, 400, { error: 'callsPerMonth 需为 >=0 的整数（0=不限）' });
+    patch.callsPerMonth = n;
+  }
+  if (body.note !== undefined && body.note !== null) {
+    patch.note = String(body.note).slice(0, 200);
+  }
+  const quota = store.setQuotaOverride(oh, patch);
+  return json(res, 200, { ok: true, quota });
+}
+
+// POST /api/admin/intents — 流转扩容登记状态（new|granted|denied）。
+async function apiAdminIntent(req, res) {
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req).catch(() => ({}));
+  const oh = body && body.ownerHash;
+  if (typeof oh !== 'string' || !/^[0-9a-f]{64}$/.test(oh)) {
+    return json(res, 400, { error: 'ownerHash 无效（需 64 位十六进制）' });
+  }
+  const status = body && body.status;
+  if (!['new', 'granted', 'denied'].includes(status)) {
+    return json(res, 400, { error: 'status 需为 new|granted|denied' });
+  }
+  if (body.note !== undefined && body.note !== null && String(body.note).length > 200) {
+    return json(res, 400, { error: 'note 过长（上限 200 字符）' });
+  }
+  if (!store.getIntent(oh)) return json(res, 404, { error: '该 owner 暂无扩容登记' });
+  const updated = store.setIntentStatus(oh, status, body.note);
+  return json(res, 200, { ok: true, intent: Object.assign({ owner: oh.slice(0, 8) }, updated) });
+}
+
+// POST /api/admin/services/:id/unpublish — 强制取消发布（跨 owner）。
+async function apiAdminUnpublish(req, res, id) {
+  if (!requireAdmin(req, res)) return;
+  const record = store.getService(id);
+  if (!record) return json(res, 404, { error: '服务不存在' });
+  store.setPublished(id, record.ownerHash, false);
+  return json(res, 200, { ok: true });
+}
+
+// POST /api/admin/services/:id/delete — 强制删除（已级联清理 stats/specs）。
+async function apiAdminDeleteService(req, res, id) {
+  if (!requireAdmin(req, res)) return;
+  const record = store.getService(id);
+  if (!record) return json(res, 404, { error: '服务不存在' });
+  store.deleteService(id);
+  return json(res, 200, { ok: true });
+}
+
+// GET /api/admin/events?type=&limit= — 事件流查看（脱敏，时间倒序）。
+async function apiAdminEvents(req, res) {
+  if (!requireAdmin(req, res)) return;
+  let type = null; let limitRaw = null;
+  try {
+    const u = new URL(req.url, 'http://localhost');
+    type = u.searchParams.get('type');
+    limitRaw = u.searchParams.get('limit');
+  } catch { /* ignore */ }
+  let limit = parseInt(limitRaw, 10);
+  if (!Number.isFinite(limit) || limit <= 0) limit = 100;
+  if (limit > 500) limit = 500;
+  const all = store.readEvents();
+  const filtered = type ? all.filter((e) => e.type === type) : all;
+  const events = filtered.slice(-limit).reverse().map((ev) => ({
+    ts: ev.ts || null,
+    type: ev.type || null,
+    owner: ev.ownerHash ? String(ev.ownerHash).slice(0, 8) : null,
+    src: ev.src || null,
+    meta: sanitizeAdminMeta(ev.meta)
+  }));
+  return json(res, 200, { events });
+}
+
+// POST /api/admin/password — 修改运维口令（需已登录 + 旧口令）。成功后当前 token 失效。
+async function apiAdminPassword(req, res) {
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req).catch(() => ({}));
+  const r = admin.changePassword(body && body.oldPassword, body && body.newPassword);
+  if (r.badOld) return json(res, 401, { error: '旧口令不正确' });
+  if (r.error) return json(res, 400, { error: r.error });
+  return json(res, 200, { ok: true });
+}
+
 async function apiAdminStatus(req, res) {
   return json(res, 200, { configured: admin.isConfigured() });
 }
@@ -244,12 +382,15 @@ async function apiRecordEvent(req, res) {
   if (!eventLimiter.allow(oh)) {
     return json(res, 429, { error: '事件上报过于频繁，请稍后再试' });
   }
+  const evSrc = srcFromReq(req, body);
   store.appendEvent({
     type,
     ownerHash: oh,
-    src: srcFromReq(req, body),
+    src: evSrc,
     meta: body && body.meta && typeof body.meta === 'object' ? body.meta : undefined
   });
+  // 扩容意愿登记：同步写入 intents.json 工作流表（不存在则 new，存在则计数+1）。
+  if (type === 'upgrade_intent') store.upsertIntent(oh, { src: evSrc });
   return json(res, 200, { ok: true });
 }
 
@@ -286,15 +427,17 @@ async function apiListServices(req, res) {
   if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
   const owned = store.readServices().filter(s => s.ownerHash === oh);
   const callsUsed = store.ownerMonthCalls(oh);
+  const q = effectiveQuota(oh);
   return json(res, 200, {
     services: owned.map(store.publicView),
     quota: {
-      servers: FREE_QUOTA,
+      servers: q.servers,
       serversUsed: owned.length,
-      callsPerMonth: FREE_CALLS_PER_MONTH,
+      callsPerMonth: q.callsPerMonth,
       callsUsed,
-      callsRemaining: FREE_CALLS_PER_MONTH === 0 ? null : Math.max(0, FREE_CALLS_PER_MONTH - callsUsed),
-      month: store.currentMonth()
+      callsRemaining: q.callsPerMonth === 0 ? null : Math.max(0, q.callsPerMonth - callsUsed),
+      month: store.currentMonth(),
+      perOwner: !!store.getQuotaOverride(oh)
     }
   });
 }
@@ -321,8 +464,9 @@ async function apiGenerate(req, res) {
   }
 
   const owned = store.readServices().filter(s => s.ownerHash === oh);
-  if (owned.length >= FREE_QUOTA) {
-    return json(res, 403, { error: `免费额度为 ${FREE_QUOTA} 个 MCP Server，已达上限。`, code: 'QUOTA_EXCEEDED' });
+  const q = effectiveQuota(oh);
+  if (owned.length >= q.servers) {
+    return json(res, 403, { error: `免费额度为 ${q.servers} 个 MCP Server，已达上限。`, code: 'QUOTA_EXCEEDED' });
   }
 
   const baseUrl = body.baseUrl || meta.serverUrl;
@@ -488,8 +632,9 @@ async function apiInstallService(req, res, slug) {
   const oh = ownerHashFromReq(req);
   if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
   const owned = store.readServices().filter(s => s.ownerHash === oh);
-  if (owned.length >= FREE_QUOTA) {
-    return json(res, 403, { error: `免费额度为 ${FREE_QUOTA} 个 MCP Server，已达上限。请先删除闲置服务。`, code: 'QUOTA_EXCEEDED' });
+  const q = effectiveQuota(oh);
+  if (owned.length >= q.servers) {
+    return json(res, 403, { error: `免费额度为 ${q.servers} 个 MCP Server，已达上限。请先删除闲置服务。`, code: 'QUOTA_EXCEEDED' });
   }
   const result = store.installPublished(slug, oh);
   if (!result) return json(res, 404, { error: '市场中没有该 Server' });
@@ -855,21 +1000,23 @@ async function handleMcpMessage(msg, ctx) {
       const args = (msg.params && msg.params.arguments) || {};
       const tool = ctx.byName.get(name);
       if (!tool) return mcpOk(id, { content: [{ type: 'text', text: `未知工具：${name}` }], isError: true });
-      // 月度调用配额闸门：超限直接拒绝，不打上游、不计入用量。
+      // 月度调用配额闸门（按 owner 生效配额，运维覆盖优先）：
+      // 超限直接拒绝，不打上游、不计入用量。
+      const q = effectiveQuota(ctx.record.ownerHash);
       const used = store.ownerMonthCalls(ctx.record.ownerHash);
-      if (FREE_CALLS_PER_MONTH > 0 && used >= FREE_CALLS_PER_MONTH) {
+      if (q.callsPerMonth > 0 && used >= q.callsPerMonth) {
         // 最强付费意愿信号：记录配额触顶（含 ownerHash，不含任何密钥明文）。
         store.appendEvent({
           type: 'quota_exceeded',
           ownerHash: ctx.record.ownerHash,
           serviceId: ctx.record.id,
-          meta: { used, limit: FREE_CALLS_PER_MONTH }
+          meta: { used, limit: q.callsPerMonth }
         });
         return mcpOk(id, {
           content: [{ type: 'text', text: JSON.stringify({
             error: 'QUOTA_EXCEEDED',
-            message: `本月调用额度（${FREE_CALLS_PER_MONTH} 次）已用完。升级计划以解锁更多调用，或删除闲置服务。`,
-            used, limit: FREE_CALLS_PER_MONTH, resetPolicy: '每月 1 日重置'
+            message: `本月调用额度（${q.callsPerMonth} 次）已用完。升级计划以解锁更多调用，或删除闲置服务。`,
+            used, limit: q.callsPerMonth, resetPolicy: '每月 1 日重置'
           }, null, 2) }],
           isError: true
         });
@@ -1033,6 +1180,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/login' && req.method === 'POST') return await apiAdminLogin(req, res);
     if (p === '/api/admin/logout' && req.method === 'POST') return await apiAdminLogout(req, res);
     if (p === '/api/admin/overview' && req.method === 'GET') return await apiAdminOverview(req, res);
+    if (p === '/api/admin/quotas' && req.method === 'PUT') return await apiAdminSetQuota(req, res);
+    if (p === '/api/admin/intents' && req.method === 'POST') return await apiAdminIntent(req, res);
+    if (p === '/api/admin/events' && req.method === 'GET') return await apiAdminEvents(req, res);
+    if (p === '/api/admin/password' && req.method === 'POST') return await apiAdminPassword(req, res);
+    const adminSvcMatch = /^\/api\/admin\/services\/([a-zA-Z0-9]+)\/(unpublish|delete)$/.exec(p);
+    if (adminSvcMatch && req.method === 'POST') {
+      if (adminSvcMatch[2] === 'unpublish') return await apiAdminUnpublish(req, res, adminSvcMatch[1]);
+      return await apiAdminDeleteService(req, res, adminSvcMatch[1]);
+    }
 
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
     if (p === '/api/generate' && req.method === 'POST') return await apiGenerate(req, res);

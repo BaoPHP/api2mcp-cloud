@@ -3,14 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>api2mcp Cloud — 运维看板</title>
+<title>api2mcp Cloud — 运维管理台</title>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/layout.css"><link rel="stylesheet" href="/css/components.css">
 <style>
   body { background: var(--bg); }
-  .admin-wrap { max-width: 1080px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-8); }
-  .admin-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-5); }
-  .admin-head h1 { font-size: var(--fs-h1); font-weight: var(--fw-650); }
-  .admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); }
+  .admin-wrap { max-width: 1100px; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-8); }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+  .topbar h1 { font-size: var(--fs-h2); font-weight: var(--fw-650); }
+  .topbar-right { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+  .tabs { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: 3px; }
+  .tab { border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: var(--fw-500); padding: 6px 13px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
+  .tab:hover { color: var(--ink); background: var(--bg); }
+  .tab.active { background: var(--brand); color: #fff; }
+  .admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); box-shadow: var(--shadow-sm); }
   .admin-card h2 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-3); }
   .auth-box { max-width: 400px; margin: 12vh auto; }
   .auth-box input { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: var(--fs-body); margin-bottom: var(--sp-3); }
@@ -18,153 +23,707 @@
   .kpi { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); }
   .kpi .num { font-size: 22px; font-weight: var(--fw-650); }
   .kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 2px; }
+  .gen-at { font-size: var(--fs-aux); color: var(--muted); margin-top: var(--sp-3); }
   table.admin { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   table.admin th { text-align: left; color: var(--muted); font-weight: var(--fw-500); padding: var(--sp-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
-  table.admin td { padding: var(--sp-2); border-bottom: 1px solid var(--line); }
+  table.admin th.sortable { cursor: pointer; user-select: none; }
+  table.admin th.sortable:hover { color: var(--ink); }
+  table.admin th .arr { font-size: 10px; color: var(--brand); }
+  table.admin td { padding: var(--sp-2); border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.admin tr:last-child td { border-bottom: 0; }
   table.admin .mono { font-family: var(--mono); font-size: 11.5px; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-size: 11px; }
+  table.admin .meta-cell { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-size: 11px; white-space: nowrap; }
   .pill.ok { background: var(--ok-soft); color: var(--ok); }
   .pill.dim { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.err { background: var(--danger-soft); color: var(--danger); }
+  .pill.brand { background: var(--brand-soft); color: var(--brand); }
   .err-box { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3); font-size: 12.5px; margin-bottom: var(--sp-3); }
-  @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .admin-wrap { padding: var(--sp-4); } }
+  .toolbar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+  .toolbar input, .toolbar select { width: auto; }
+  .toolbar .search { flex: 1; min-width: 200px; max-width: 340px; }
+  .toolbar .count { font-size: var(--fs-aux); color: var(--muted); margin-left: auto; }
+  .rowbtns { display: flex; gap: var(--sp-1); white-space: nowrap; }
+  /* 近 7 天趋势（纯 div 柱状） */
+  .trend { display: flex; gap: var(--sp-3); align-items: flex-end; }
+  .trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+  .trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 120px; width: 100%; }
+  .trend-bar { width: 14px; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .trend-bar.ok { background: var(--brand); }
+  .trend-bar.warn { background: var(--warn); }
+  .trend-bar.dim { background: var(--line-strong); }
+  .trend-day { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .trend-num { font-size: 11px; color: var(--ink); font-weight: var(--fw-600); }
+  .legend { display: flex; gap: var(--sp-4); font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+  .legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .legend .dot.ok { background: var(--brand); }
+  .legend .dot.warn { background: var(--warn); }
+  .legend .dot.dim { background: var(--line-strong); }
+  /* 模态 */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(26, 29, 36, .45); display: flex; align-items: center; justify-content: center; z-index: 100; padding: var(--sp-4); }
+  .modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 440px; max-width: 100%; max-height: 86vh; overflow: auto; padding: var(--sp-5); }
+  .modal h3 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-2); }
+  .modal-desc { color: var(--muted); font-size: 13px; line-height: 1.6; margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
+  .modal textarea { min-height: 72px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+  .f-err { display: block; color: var(--danger); font-size: var(--fs-aux); margin-top: 4px; }
+  .pw-form { max-width: 380px; }
+  .pw-form input { margin-bottom: var(--sp-3); }
+  @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .admin-wrap { padding: var(--sp-4); } .tabs { overflow-x: auto; max-width: 100%; } }
 </style>
 </head>
 <body>
 <div class="admin-wrap">
-  <div class="admin-head">
-    <h1>运维看板</h1>
-    <button class="btn btn--sm btn--quiet" id="btnLogout" hidden>退出</button>
+  <div class="topbar" id="topbar" hidden>
+    <h1>api2mcp 运维管理台</h1>
+    <div class="topbar-right">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="overview" type="button">总览</button>
+        <button class="tab" data-tab="services" type="button">用户服务</button>
+        <button class="tab" data-tab="intents" type="button">扩容登记</button>
+        <button class="tab" data-tab="events" type="button">事件流</button>
+        <button class="tab" data-tab="settings" type="button">设置</button>
+      </nav>
+      <button class="btn btn--sm btn--quiet" id="btnRefresh" type="button">刷新</button>
+      <button class="btn btn--sm btn--quiet" id="btnLogout" type="button">退出</button>
+    </div>
   </div>
 
-  <!-- 登录/设置 -->
+  <!-- 登录/设置口令 -->
   <div class="admin-card auth-box" id="authBox">
     <h2 id="authTitle">设置运维口令</h2>
-    <p class="hint" style="margin-bottom:12px" id="authHint">首次使用：设置一个口令（8 位以上），用于保护运维数据。</p>
+    <p class="hint" style="margin-bottom:12px" id="authHint">首次使用：设置一个口令（8-200 字符），用于保护运维数据。</p>
     <div class="err-box" id="authErr" hidden></div>
-    <input type="password" id="pw" placeholder="口令（至少 8 位）" autocomplete="current-password">
+    <input type="password" id="pw" placeholder="口令（8-200 字符）" autocomplete="current-password">
     <button class="btn btn--primary btn--block" id="btnAuth" type="button">进入</button>
-    <p class="hint hint--aux" style="margin-top:10px">提示：本页数据仅限运维者；ownerHash 只显示 8 位前缀，不包含任何 API Key。</p>
+    <p class="hint hint--aux" style="margin-top:10px">提示：本页数据仅限运维者；owner 只显示 8 位前缀，不包含任何 API Key。</p>
   </div>
 
-  <!-- 看板 -->
-  <div id="dashboard" hidden>
-    <div class="admin-card">
-      <h2>总览</h2>
-      <div class="kpi-grid" id="kpiGrid"></div>
-    </div>
-    <div class="admin-card">
-      <h2>扩容登记（upgrade_intent）</h2>
-      <p class="hint" style="margin-bottom:10px">用户点击「额度不够？申请更多」产生的登记，按工作区聚合。</p>
-      <div id="intentBox"></div>
-    </div>
-    <div class="admin-card">
-      <h2>服务明细（脱敏）</h2>
-      <div class="calls-scroll" id="svcBox" style="overflow-x:auto"></div>
-    </div>
+  <!-- 管理台主体 -->
+  <div id="app" hidden>
+    <!-- 总览 -->
+    <section class="tab-panel" data-panel="overview">
+      <div class="admin-card">
+        <h2>核心指标</h2>
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <p class="gen-at" id="genAt"></p>
+      </div>
+      <div class="admin-card">
+        <h2>近 7 天趋势</h2>
+        <div class="legend">
+          <span><span class="dot ok"></span>生成成功</span>
+          <span><span class="dot warn"></span>配额触顶</span>
+          <span><span class="dot dim"></span>扩容登记</span>
+        </div>
+        <div id="trendBox"></div>
+      </div>
+    </section>
+
+    <!-- 用户服务 -->
+    <section class="tab-panel" data-panel="services" hidden>
+      <div class="admin-card">
+        <h2>用户服务</h2>
+        <div class="toolbar">
+          <input type="text" id="svcSearch" class="search" placeholder="搜索名称 / slug / owner 前缀">
+          <span class="count" id="svcCount"></span>
+        </div>
+        <div style="overflow-x:auto" id="svcBox"></div>
+      </div>
+    </section>
+
+    <!-- 扩容登记 -->
+    <section class="tab-panel" data-panel="intents" hidden>
+      <div class="admin-card">
+        <h2>扩容登记</h2>
+        <p class="hint" style="margin-bottom:10px">用户点击「额度不够？申请更多」产生的登记，按工作区聚合。「授予额度」会先写入配额再标记为 granted。</p>
+        <div style="overflow-x:auto" id="intentBox"></div>
+      </div>
+    </section>
+
+    <!-- 事件流 -->
+    <section class="tab-panel" data-panel="events" hidden>
+      <div class="admin-card">
+        <h2>事件流</h2>
+        <div class="toolbar">
+          <select id="evType">
+            <option value="">全部类型</option>
+            <option value="generate_success">generate_success</option>
+            <option value="generate_failed">generate_failed</option>
+            <option value="market_publish">market_publish</option>
+            <option value="market_install">market_install</option>
+            <option value="quota_exceeded">quota_exceeded</option>
+            <option value="upgrade_intent">upgrade_intent</option>
+            <option value="account_register">account_register</option>
+            <option value="landing_visit">landing_visit</option>
+          </select>
+          <button class="btn btn--sm btn--quiet" id="evReload" type="button">重新加载</button>
+          <span class="count" id="evCount"></span>
+        </div>
+        <div style="overflow-x:auto" id="evBox"></div>
+        <div style="margin-top:var(--sp-3)" id="evMoreWrap"></div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="tab-panel" data-panel="settings" hidden>
+      <div class="admin-card">
+        <h2>修改运维口令</h2>
+        <p class="hint" style="margin-bottom:var(--sp-4)">新口令长度需为 8-200 字符；修改成功后需要重新登录。</p>
+        <div class="err-box" id="pwErr" hidden></div>
+        <div class="pw-form">
+          <div class="field"><label for="pwOld">旧口令</label><input type="password" id="pwOld" autocomplete="current-password"></div>
+          <div class="field"><label for="pwNew">新口令</label><input type="password" id="pwNew" autocomplete="new-password" placeholder="8-200 字符"></div>
+          <div class="field"><label for="pwNew2">确认新口令</label><input type="password" id="pwNew2" autocomplete="new-password"></div>
+          <button class="btn btn--primary" id="btnPw" type="button">修改口令</button>
+        </div>
+      </div>
+    </section>
   </div>
 </div>
 
+<!-- toast（复用 components.css .toast 风格） -->
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast__text" id="toastText"></span>
+  <button class="toast__close" id="toastClose" type="button" aria-label="关闭">×</button>
+</div>
+
+<!-- 模态容器 -->
+<div class="modal-overlay" id="modalOverlay" hidden>
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true"></div>
+</div>
+
 <script type="module">
-let token = sessionStorage.getItem('a2m_admin_token') || '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtNum = (n) => (typeof n === 'number' && isFinite(n)) ? n.toLocaleString('zh-CN') : (n == null ? '—' : String(n));
+const fmtTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString('zh-CN', { hour12: false }); };
 
+const state = {
+  token: sessionStorage.getItem('a2m_admin_token') || '',
+  configured: false,
+  tab: 'overview',
+  overview: null,
+  svc: { q: '', sortKey: 'monthCalls', sortDir: 'desc', view: [] },
+  intentView: [],
+  ev: { type: '', limit: 50, events: [], truncated: false, loaded: false, loading: false }
+};
+
+/* ---------- fetch 封装（历史教训：body 必须统一 JSON.stringify） ---------- */
 async function req(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
-  if (token) headers['X-Admin-Token'] = token;
+  if (state.token) headers['X-Admin-Token'] = state.token;
   const fetchOpts = Object.assign({}, opts, { headers });
   if (fetchOpts.body !== undefined) fetchOpts.body = JSON.stringify(fetchOpts.body);
   const r = await fetch(path, fetchOpts);
   const t = await r.text();
-  let d = {}; try { d = JSON.parse(t); } catch {}
+  let d = {}; try { d = JSON.parse(t); } catch (e) {}
+  // 全局 401：会话失效 → 清 token 回登录视图（登录/设置请求自身除外）
+  if (r.status === 401 && !opts.noAuthRedirect) onUnauthorized();
   return { status: r.status, data: d };
 }
+const errMsg = (d, fb) => (d && typeof d.error === 'string' && d.error) ? d.error : fb;
 
-function showAuth(title, hint) {
-  $('authBox').hidden = false;
-  $('dashboard').hidden = true;
-  $('authTitle').textContent = title;
-  $('authHint').textContent = hint;
-  $('btnAuth').textContent = title.indexOf('设置') === 0 ? '设置并进入' : '进入';
+/* ---------- toast ---------- */
+let toastTimer = 0;
+function toast(msg, type = 'ok') {
+  const el = $('toast');
+  $('toastText').textContent = msg;
+  el.dataset.type = type;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, type === 'err' ? 6000 : 2000);
+}
+function hideToast() { $('toast').classList.remove('show'); }
+$('toastClose').addEventListener('click', hideToast);
+
+/* ---------- 模态（confirm / 可配置表单，禁止原生 alert/confirm/prompt） ---------- */
+const overlay = $('modalOverlay');
+let modalResolve = null;
+function closeModal(result) {
+  if (!modalResolve) return;
+  const r = modalResolve; modalResolve = null;
+  overlay.hidden = true; $('modalBox').innerHTML = '';
+  r(result);
+}
+overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeModal(null); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) closeModal(null); });
+
+function confirmModal(opts) {
+  return new Promise((resolve) => {
+    modalResolve = resolve;
+    $('modalBox').innerHTML = `
+      <h3>${esc(opts.title || '确认操作')}</h3>
+      <p class="modal-desc">${esc(opts.message || '')}</p>
+      <div class="modal-actions">
+        <button class="btn" id="mCancel" type="button">${esc(opts.cancelText || '取消')}</button>
+        <button class="btn ${opts.danger ? 'btn--danger' : 'btn--primary'}" id="mOk" type="button">${esc(opts.okText || '确认')}</button>
+      </div>`;
+    $('mCancel').addEventListener('click', () => closeModal(false));
+    $('mOk').addEventListener('click', () => closeModal(true));
+    $('mCancel').focus();
+  });
 }
 
-function fmtTime(iso) { return iso ? new Date(iso).toLocaleString() : '—'; }
+function formModal(opts) {
+  return new Promise((resolve) => {
+    modalResolve = resolve;
+    const fields = opts.fields || [];
+    $('modalBox').innerHTML = `
+      <h3>${esc(opts.title || '')}</h3>
+      ${opts.desc ? `<p class="modal-desc">${esc(opts.desc)}</p>` : ''}
+      ${fields.map((f, i) => `
+        <div class="field">
+          <label for="mf${i}">${esc(f.label)}${f.required ? ' *' : ''}</label>
+          ${f.type === 'textarea'
+            ? `<textarea id="mf${i}" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>`
+            : `<input id="mf${i}" type="${f.type === 'number' ? 'number' : 'text'}" ${f.type === 'number' ? 'min="' + (f.min != null ? f.min : 0) + '"' : ''} value="${esc(f.value != null ? f.value : '')}" placeholder="${esc(f.placeholder || '')}">`}
+          <span class="f-err" id="me${i}" hidden></span>
+        </div>`).join('')}
+      <div class="modal-actions">
+        <button class="btn" id="mCancel" type="button">取消</button>
+        <button class="btn btn--primary" id="mOk" type="button">${esc(opts.okText || '保存')}</button>
+      </div>`;
+    $('mCancel').addEventListener('click', () => closeModal(null));
+    $('mOk').addEventListener('click', () => {
+      const values = {}; let bad = false;
+      fields.forEach((f, i) => {
+        const raw = $('mf' + i).value;
+        const v = f.type === 'number' ? (raw.trim() === '' ? NaN : Number(raw)) : raw.trim();
+        const e = $('me' + i);
+        e.hidden = true;
+        let msg = '';
+        if (f.required && (v === '' || (typeof v === 'number' && isNaN(v)))) msg = '必填';
+        else if (f.validate && v !== '' && !(typeof v === 'number' && isNaN(v))) msg = f.validate(v) || '';
+        if (typeof v === 'number' && f.required && isNaN(v)) msg = '请输入数字';
+        if (msg) { e.textContent = msg; e.hidden = false; bad = true; }
+        else if (!(typeof v === 'number' && isNaN(v))) values[f.name] = v;
+      });
+      if (!bad) closeModal(values);
+    });
+    const first = $('mf0');
+    (first || $('mCancel')).focus();
+  });
+}
 
-function renderDashboard(d) {
-  sessionStorage.setItem('a2m_admin_token', token);
+/* ---------- 视图切换 ---------- */
+function showAuth(title, hint, btnText) {
+  $('authBox').hidden = false;
+  $('app').hidden = true;
+  $('topbar').hidden = true;
+  $('authTitle').textContent = title;
+  $('authHint').textContent = hint;
+  $('btnAuth').textContent = btnText;
+  $('authErr').hidden = true;
+  $('pw').value = '';
+}
+function authFail(msg) { $('authErr').textContent = msg; $('authErr').hidden = false; }
+
+function onUnauthorized() {
+  if (!state.token) return; // 登录/设置自身的 401 不走这里
+  state.token = '';
+  sessionStorage.removeItem('a2m_admin_token');
+  state.overview = null;
+  showAuth(state.configured ? '运维登录' : '设置运维口令',
+    state.configured ? '输入运维口令查看数据。' : '首次使用：设置一个口令（8-200 字符），用于保护运维数据。',
+    state.configured ? '进入' : '设置并进入');
+  toast('会话已过期，请重新登录', 'err');
+}
+
+function showApp() {
   $('authBox').hidden = true;
-  $('dashboard').hidden = false;
-  $('btnLogout').hidden = false;
+  $('app').hidden = false;
+  $('topbar').hidden = false;
+  switchTab(state.tab);
+}
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  if (tab === 'overview') renderOverview();
+  if (tab === 'services') renderServices();
+  if (tab === 'intents') renderIntents();
+  if (tab === 'events' && !state.ev.loaded) loadEvents();
+}
+
+/* ---------- 总览 ---------- */
+async function loadOverview() {
+  const r = await req('/api/admin/overview');
+  if (r.status === 200) { state.overview = r.data; return true; }
+  return false;
+}
+function renderOverview() {
+  const d = state.overview;
+  if (!d) { $('kpiGrid').innerHTML = ''; $('genAt').textContent = '加载中…'; return; }
   const t = d.totals || {};
   const kpis = [
     ['服务总数', t.services], ['已发布', t.published],
-    ['本月调用', t.monthCalls + ' / ' + (t.month || '')], ['累计调用', t.totalCalls],
-    ['生成成功', t.generateOk], ['生成失败', t.generateFailed],
-    ['市场安装', t.marketInstalls], ['配额触顶', t.quotaExceeded],
-    ['扩容登记', t.upgradeIntents], ['登记工作区', t.intentOwners]
+    ['累计调用', t.totalCalls], ['本月调用', t.monthCalls],
+    ['统计月份', t.month], ['生成成功', t.generateOk],
+    ['生成失败', t.generateFailed], ['市场安装', t.marketInstalls],
+    ['市场发布', t.marketPublishes], ['配额触顶', t.quotaExceeded],
+    ['扩容登记', t.upgradeIntents], ['登记工作区', t.intentOwners],
+    ['待处理', t.intentNew], ['已授予', t.intentGranted],
+    ['已拒绝', t.intentDenied]
   ];
   $('kpiGrid').innerHTML = kpis.map(([l, v]) =>
-    `<div class="kpi"><div class="num">${esc(v)}</div><div class="lbl">${esc(l)}</div></div>`).join('');
-
-  const rows = d.intents || [];
-  $('intentBox').innerHTML = rows.length
-    ? `<table class="admin"><thead><tr><th>工作区</th><th>次数</th><th>最近登记</th><th>渠道</th></tr></thead><tbody>${
-        rows.map((r) => `<tr><td class="mono">${esc(r.owner)}…</td><td>${esc(r.count)}</td><td>${esc(fmtTime(r.lastAt))}</td><td>${esc(r.src)}</td></tr>`).join('')
-      }</tbody></table>`
-    : '<p class="hint">暂无登记。用户点击「额度不够？申请更多」后会出现在这里。</p>';
-
-  const svcs = d.services || [];
-  $('svcBox').innerHTML = svcs.length
-    ? `<table class="admin"><thead><tr><th>名称</th><th>slug</th><th>分类</th><th>状态</th><th>工作区</th><th>本月</th><th>累计</th><th>创建</th></tr></thead><tbody>${
-        svcs.map((s) => `<tr>
-          <td>${esc(s.name)}</td><td class="mono">${esc(s.slug)}</td>
-          <td>${esc(s.category)}</td>
-          <td>${s.official ? '<span class="pill dim">官方</span>' : (s.published ? '<span class="pill ok">已发布</span>' : '<span class="pill dim">未发布</span>')}</td>
-          <td class="mono">${esc(s.owner)}…</td>
-          <td>${esc(s.monthCalls)}</td><td>${esc(s.totalCalls)}</td><td>${esc(s.createdAt)}</td>
-        </tr>`).join('')
-      }</tbody></table>`
-    : '<p class="hint">暂无用户服务。</p>';
+    `<div class="kpi"><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+  $('genAt').textContent = '数据生成时间：' + fmtTime(d.generatedAt);
+  renderIntents(); // 扩容登记标签复用同一数据
+  renderServices();
 }
 
-async function boot() {
-  const st = await req('/api/admin/status');
-  const configured = !!(st.data && st.data.configured);
-  if (token) {
-    const r = await req('/api/admin/overview');
-    if (r.status === 200) { renderDashboard(r.data); return; }
-    token = ''; sessionStorage.removeItem('a2m_admin_token');
+/* ---------- 近 7 天趋势（events 按日聚合，纯 div 柱状） ---------- */
+async function renderTrend() {
+  const d = state.overview;
+  const box = $('trendBox');
+  box.innerHTML = '<p class="hint">趋势加载中…</p>';
+  const base = d && d.generatedAt ? new Date(d.generatedAt) : new Date();
+  if (isNaN(base)) base.setTime(Date.now());
+  const keys = []; const labels = {};
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(base.getTime() - i * 86400000);
+    const k = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    keys.push(k); labels[k] = k.slice(5);
   }
-  showAuth(configured ? '运维登录' : '设置运维口令',
-    configured ? '输入运维口令查看数据。' : '首次使用：设置一个口令（8 位以上），用于保护运维数据。');
+  const types = ['generate_success', 'quota_exceeded', 'upgrade_intent'];
+  const counts = {}; types.forEach((tp) => { counts[tp] = {}; keys.forEach((k) => { counts[tp][k] = 0; }); });
+  try {
+    const rs = await Promise.all(types.map((tp) => req('/api/admin/events?type=' + tp + '&limit=500')));
+    rs.forEach((r, i) => {
+      if (r.status !== 200) return;
+      (r.data.events || []).forEach((ev) => {
+        const ts = ev && ev.ts ? new Date(ev.ts) : null;
+        if (!ts || isNaN(ts)) return;
+        const k = ts.getFullYear() + '-' + String(ts.getMonth() + 1).padStart(2, '0') + '-' + String(ts.getDate()).padStart(2, '0');
+        if (counts[types[i]][k] !== undefined) counts[types[i]][k]++;
+      });
+    });
+  } catch (e) { /* 网络失败时下方给空态 */ }
+  let max = 0;
+  types.forEach((tp) => keys.forEach((k) => { if (counts[tp][k] > max) max = counts[tp][k]; }));
+  if (!max) { box.innerHTML = '<p class="hint">近 7 天暂无相关事件。</p>'; return; }
+  box.innerHTML = '<div class="trend">' + keys.map((k) => {
+    const total = counts.generate_success[k] + counts.quota_exceeded[k] + counts.upgrade_intent[k];
+    return `<div class="trend-col" title="${labels[k]}：成功 ${counts.generate_success[k]} / 触顶 ${counts.quota_exceeded[k]} / 登记 ${counts.upgrade_intent[k]}">
+      <div class="trend-num">${total}</div>
+      <div class="trend-bars">${types.map((tp) =>
+        `<div class="trend-bar ${tp === 'generate_success' ? 'ok' : tp === 'quota_exceeded' ? 'warn' : 'dim'}" style="height:${Math.max(2, Math.round(counts[tp][k] / max * 100))}px"></div>`).join('')}</div>
+      <div class="trend-day">${labels[k]}</div>
+    </div>`;
+  }).join('') + '</div>';
 }
 
-$('btnAuth').addEventListener('click', async () => {
-  const pw = $('pw').value;
-  $('authErr').hidden = true;
-  const configured = (await req('/api/admin/status')).data.configured;
-  const r = configured
-    ? await req('/api/admin/login', { method: 'POST', body: { password: pw } })
-    : await req('/api/admin/setup', { method: 'POST', body: { password: pw } });
-  if (r.status !== 200) {
-    $('authErr').textContent = (r.data && r.data.error) || '操作失败';
-    $('authErr').hidden = false;
+/* ---------- 用户服务 ---------- */
+function svcStatus(s) {
+  if (s.official) return '<span class="pill brand">官方</span>';
+  return s.published ? '<span class="pill ok">已发布</span>' : '<span class="pill dim">未发布</span>';
+}
+function renderServices() {
+  const d = state.overview;
+  const box = $('svcBox');
+  if (!d) { box.innerHTML = '<p class="state--loading hint">加载中…</p>'; return; }
+  const all = d.services || [];
+  const q = state.svc.q.trim().toLowerCase();
+  let rows = all.map((s, i) => ({ s, i }));
+  if (q) rows = rows.filter(({ s }) =>
+    String(s.name || '').toLowerCase().includes(q) ||
+    String(s.slug || '').toLowerCase().includes(q) ||
+    String(s.owner || '').toLowerCase().includes(q) ||
+    String(s.ownerFull || '').toLowerCase().startsWith(q));
+  const k = state.svc.sortKey, dir = state.svc.sortDir === 'asc' ? 1 : -1;
+  rows.sort((a, b) => ((Number(a.s[k]) || 0) - (Number(b.s[k]) || 0)) * dir);
+  state.svc.view = rows;
+  const arrow = (key) => state.svc.sortKey === key ? `<span class="arr">${state.svc.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
+  $('svcCount').textContent = rows.length + ' / ' + all.length + ' 条';
+  if (!rows.length) { box.innerHTML = '<p class="hint">' + (all.length ? '没有匹配的服务。' : '暂无用户服务。') + '</p>'; return; }
+  box.innerHTML = `<table class="admin"><thead><tr>
+    <th>名称</th><th>slug</th><th>分类</th><th>状态</th><th>工作区</th>
+    <th class="sortable" data-sort="monthCalls">本月调用 ${arrow('monthCalls')}</th>
+    <th class="sortable" data-sort="totalCalls">累计调用 ${arrow('totalCalls')}</th>
+    <th>创建</th><th>操作</th>
+  </tr></thead><tbody>${rows.map(({ s, i }) => {
+    const dis = !s.ownerFull ? ' disabled title="缺少完整 ownerHash（ownerFull），无法执行配额操作"' : '';
+    const disId = !s.id ? ' disabled title="缺少服务 id，无法执行该操作"' : '';
+    return `<tr>
+      <td>${esc(s.name)}</td><td class="mono">${esc(s.slug)}</td>
+      <td>${esc(s.category)}</td><td>${svcStatus(s)}</td>
+      <td class="mono">${esc(s.owner)}…</td>
+      <td>${esc(fmtNum(s.monthCalls))}</td><td>${esc(fmtNum(s.totalCalls))}</td>
+      <td>${esc(s.createdAt)}</td>
+      <td><div class="rowbtns">
+        <button class="btn btn--sm btn--quiet" data-act="quota" data-i="${i}"${dis}>配额</button>
+        <button class="btn btn--sm btn--quiet" data-act="unpublish" data-i="${i}"${!s.published ? ' disabled' : disId}>取消发布</button>
+        <button class="btn btn--sm btn--danger" data-act="delete" data-i="${i}"${s.official ? ' disabled title="官方示例不可删除"' : disId}>删除</button>
+      </div></td>
+    </tr>`;
+  }).join('')}</tbody></table>`;
+}
+/* 行操作按钮的禁用策略：配额依赖 ownerFull；取消发布/删除依赖行 id（18 位 hex） */
+$('svcBox').addEventListener('click', async (e) => {
+  const th = e.target.closest('th[data-sort]');
+  if (th) {
+    const key = th.dataset.sort;
+    if (state.svc.sortKey === key) state.svc.sortDir = state.svc.sortDir === 'desc' ? 'asc' : 'desc';
+    else { state.svc.sortKey = key; state.svc.sortDir = 'desc'; }
+    renderServices(); return;
+  }
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || btn.disabled) return;
+  const s = (state.overview.services || [])[Number(btn.dataset.i)];
+  if (!s) return;
+  if (btn.dataset.act === 'quota') return openQuotaModal(s);
+  if (btn.dataset.act === 'unpublish') {
+    if (!s.published) return;
+    if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
+    const ok = await confirmModal({ title: '取消发布', message: `确认将服务「${s.name}」（${s.slug}）从市场取消发布？用户将无法继续通过市场访问该端点。`, okText: '取消发布' });
+    if (!ok) return;
+    const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/unpublish', { method: 'POST' });
+    if (r.status === 200) { toast('已取消发布：' + s.name); await loadOverview(); renderOverview(); }
+    else if (r.status !== 401) toast(errMsg(r.data, '取消发布失败'), 'err');
     return;
   }
-  if (r.data.token) token = r.data.token;
-  const ov = await req('/api/admin/overview');
-  if (ov.status === 200) renderDashboard(ov.data);
-  else { $('authErr').textContent = (ov.data && ov.data.error) || '获取数据失败'; $('authErr').hidden = false; }
+  if (btn.dataset.act === 'delete') {
+    if (s.official) return;
+    if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
+    const ok = await confirmModal({ title: '删除服务', danger: true, okText: '确认删除', message: `此操作不可恢复：将永久删除服务「${s.name}」（${s.slug}）及其调用统计。确认删除？` });
+    if (!ok) return;
+    const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/delete', { method: 'POST' });
+    if (r.status === 200) { toast('已删除：' + s.name); await loadOverview(); renderOverview(); }
+    else if (r.status !== 401) toast(errMsg(r.data, '删除失败'), 'err');
+  }
 });
+$('svcSearch').addEventListener('input', (e) => { state.svc.q = e.target.value; renderServices(); });
+
+async function openQuotaModal(s) {
+  if (!s.ownerFull) { toast('该行缺少完整 ownerHash，无法编辑配额', 'err'); return; }
+  const v = await formModal({
+    title: '设置配额 — ' + s.name,
+    desc: '写入该工作区的配额上限。月调用上限填 0 表示不限制。',
+    okText: '保存配额',
+    fields: [
+      { name: 'servers', label: 'Server 数量上限', type: 'number', required: true, min: 1, value: 1, validate: (x) => (Number.isInteger(x) && x >= 1) ? '' : '需为 >= 1 的整数' },
+      { name: 'callsPerMonth', label: '月调用上限（0 = 不限）', type: 'number', required: true, min: 0, value: 0, validate: (x) => (Number.isInteger(x) && x >= 0) ? '' : '需为 >= 0 的整数' },
+      { name: 'note', label: '备注', type: 'textarea', placeholder: '调整原因（可选）' }
+    ]
+  });
+  if (!v) return;
+  const r = await req('/api/admin/quotas', { method: 'PUT', body: { ownerHash: s.ownerFull, servers: v.servers, callsPerMonth: v.callsPerMonth, note: v.note || '' } });
+  if (r.status === 200) { toast('配额已更新：' + s.name); await loadOverview(); renderOverview(); }
+  else if (r.status !== 401) toast(errMsg(r.data, '配额更新失败'), 'err');
+}
+
+/* ---------- 扩容登记 ---------- */
+function intentPill(st) {
+  if (st === 'granted') return '<span class="pill ok">已授予</span>';
+  if (st === 'denied') return '<span class="pill err">已拒绝</span>';
+  return '<span class="pill warn">待处理</span>';
+}
+function renderIntents() {
+  const d = state.overview;
+  const box = $('intentBox');
+  if (!d) { box.innerHTML = '<p class="hint">加载中…</p>'; return; }
+  const rows = d.intents || [];
+  state.intentView = rows;
+  if (!rows.length) { box.innerHTML = '<p class="hint">暂无登记。用户点击「额度不够？申请更多」后会出现在这里。</p>'; return; }
+  box.innerHTML = `<table class="admin"><thead><tr>
+    <th>工作区</th><th>次数</th><th>渠道</th><th>最近登记</th><th>状态</th><th>备注</th><th>操作</th>
+  </tr></thead><tbody>${rows.map((r, i) => {
+    const dis = !r.ownerFull ? ' disabled title="缺少完整 ownerHash（ownerFull），无法操作"' : '';
+    return `<tr>
+      <td class="mono">${esc(r.owner)}…</td><td>${esc(fmtNum(r.count))}</td>
+      <td>${esc(r.src)}</td><td>${esc(fmtTime(r.lastAt))}</td>
+      <td>${intentPill(r.status)}</td>
+      <td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.note)}">${esc(r.note || '—')}</td>
+      <td><div class="rowbtns">
+        <button class="btn btn--sm btn--quiet" data-act="grant" data-i="${i}"${dis}>授予额度</button>
+        <button class="btn btn--sm btn--danger" data-act="deny" data-i="${i}"${dis}>拒绝</button>
+      </div></td>
+    </tr>`;
+  }).join('')}</tbody></table>`;
+}
+$('intentBox').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || btn.disabled) return;
+  const row = state.intentView[Number(btn.dataset.i)];
+  if (!row) return;
+  if (!row.ownerFull) { toast('该行缺少完整 ownerHash，无法操作', 'err'); return; }
+  if (btn.dataset.act === 'grant') {
+    const v = await formModal({
+      title: '授予额度 — ' + row.owner + '…',
+      desc: '将先写入该工作区配额，再把此登记标记为 granted。',
+      okText: '授予并标记',
+      fields: [
+        { name: 'servers', label: 'Server 数量上限', type: 'number', required: true, min: 1, value: 1, validate: (x) => (Number.isInteger(x) && x >= 1) ? '' : '需为 >= 1 的整数' },
+        { name: 'callsPerMonth', label: '月调用上限（0 = 不限）', type: 'number', required: true, min: 0, value: 0, validate: (x) => (Number.isInteger(x) && x >= 0) ? '' : '需为 >= 0 的整数' },
+        { name: 'note', label: '备注（记入登记与配额）', type: 'textarea', placeholder: '例如：2026-12 运营批准扩容' }
+      ]
+    });
+    if (!v) return;
+    const q = await req('/api/admin/quotas', { method: 'PUT', body: { ownerHash: row.ownerFull, servers: v.servers, callsPerMonth: v.callsPerMonth, note: v.note || '管理台授予' } });
+    if (q.status !== 200) { if (q.status !== 401) toast(errMsg(q.data, '配额写入失败，已中止授予'), 'err'); return; }
+    const it = await req('/api/admin/intents', { method: 'POST', body: { ownerHash: row.ownerFull, status: 'granted', note: v.note || '' } });
+    if (it.status === 200) { toast('已授予额度并标记登记'); await loadOverview(); renderOverview(); }
+    else if (it.status !== 401) toast(errMsg(it.data, '配额已写入，但登记状态更新失败'), 'err');
+    return;
+  }
+  if (btn.dataset.act === 'deny') {
+    const v = await formModal({
+      title: '拒绝登记 — ' + row.owner + '…',
+      desc: '该登记将被标记为 denied。',
+      okText: '确认拒绝',
+      fields: [{ name: 'note', label: '拒绝理由（可选）', type: 'textarea', placeholder: '例如：额度已接近上限，暂不扩容' }]
+    });
+    if (!v) return;
+    const r = await req('/api/admin/intents', { method: 'POST', body: { ownerHash: row.ownerFull, status: 'denied', note: v.note || '' } });
+    if (r.status === 200) { toast('已拒绝该登记'); await loadOverview(); renderOverview(); }
+    else if (r.status !== 401) toast(errMsg(r.data, '操作失败'), 'err');
+  }
+});
+
+/* ---------- 事件流 ---------- */
+function evPill(type) {
+  if (type === 'generate_success' || type === 'market_publish' || type === 'market_install' || type === 'account_register') return 'ok';
+  if (type === 'generate_failed' || type === 'quota_exceeded') return 'err';
+  if (type === 'upgrade_intent') return 'warn';
+  return 'dim';
+}
+async function loadEvents(reset) {
+  if (state.ev.loading) return;
+  if (reset) { state.ev.limit = 50; state.ev.events = []; state.ev.truncated = false; }
+  state.ev.loading = true;
+  if (!state.ev.events.length) $('evBox').innerHTML = '<p class="hint">加载中…</p>';
+  const qs = state.ev.type ? '&type=' + encodeURIComponent(state.ev.type) : '';
+  const r = await req('/api/admin/events?limit=' + state.ev.limit + qs);
+  state.ev.loading = false;
+  if (r.status !== 200) { if (r.status !== 401) { $('evBox').innerHTML = '<p class="hint">事件加载失败。</p>'; $('evMoreWrap').innerHTML = ''; } return; }
+  state.ev.events = r.data.events || [];
+  state.ev.truncated = state.ev.events.length >= state.ev.limit;
+  state.ev.loaded = true;
+  renderEvents();
+}
+function renderEvents() {
+  const list = state.ev.events;
+  $('evCount').textContent = '已加载 ' + list.length + ' 条' + (state.ev.truncated ? '（可能还有更多）' : '');
+  if (!list.length) { $('evBox').innerHTML = '<p class="hint">暂无事件。</p>'; $('evMoreWrap').innerHTML = ''; return; }
+  $('evBox').innerHTML = `<table class="admin"><thead><tr><th>时间</th><th>类型</th><th>工作区</th><th>渠道</th><th>详情</th></tr></thead><tbody>${
+    list.map((ev) => {
+      let meta = '';
+      try { meta = ev.meta == null ? '' : JSON.stringify(ev.meta); } catch (e) { meta = String(ev.meta); }
+      if (meta.length > 80) meta = meta.slice(0, 80) + '…';
+      return `<tr>
+        <td style="white-space:nowrap">${esc(fmtTime(ev.ts))}</td>
+        <td><span class="pill ${evPill(ev.type)}">${esc(ev.type)}</span></td>
+        <td class="mono">${ev.owner ? esc(ev.owner) + '…' : '—'}</td>
+        <td>${esc(ev.src || '—')}</td>
+        <td class="meta-cell">${esc(meta || '—')}</td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
+  $('evMoreWrap').innerHTML = state.ev.truncated && state.ev.limit < 500
+    ? '<button class="btn btn--sm btn--quiet" id="evMore" type="button">加载更多（每次翻倍，上限 500）</button>'
+    : (state.ev.limit >= 500 && state.ev.truncated ? '<p class="hint">已达 500 条上限，可切换类型缩小范围。</p>' : '');
+  const more = $('evMore');
+  if (more) more.addEventListener('click', () => { state.ev.limit = Math.min(500, state.ev.limit * 2); loadEvents(true); });
+}
+$('evType').addEventListener('change', (e) => { state.ev.type = e.target.value; loadEvents(true); });
+$('evReload').addEventListener('click', () => loadEvents(true));
+
+/* ---------- 设置：修改口令 ---------- */
+$('btnPw').addEventListener('click', async () => {
+  const oldPw = $('pwOld').value, newPw = $('pwNew').value, newPw2 = $('pwNew2').value;
+  $('pwErr').hidden = true;
+  const fail = (m) => { $('pwErr').textContent = m; $('pwErr').hidden = false; };
+  if (!oldPw) return fail('请输入旧口令');
+  if (newPw.length < 8 || newPw.length > 200) return fail('新口令长度需为 8-200 字符');
+  if (newPw !== newPw2) return fail('两次输入的新口令不一致');
+  // 后端对 401 返回可区分文案（'未登录或会话已过期' / '旧口令不正确'），直接展示；
+  // 若文案缺失则用 overview 探测兜底区分二义
+  const r = await req('/api/admin/password', { method: 'POST', body: { oldPassword: oldPw, newPassword: newPw }, noAuthRedirect: true });
+  if (r.status === 401) {
+    const msg = errMsg(r.data, '');
+    if (msg) {
+      if (msg.indexOf('过期') >= 0 || msg.indexOf('未登录') >= 0) { onUnauthorized(); return; }
+      return fail(msg);
+    }
+    const probe = await req('/api/admin/overview');
+    if (probe.status === 200) return fail('旧口令不正确');
+    return; // 会话已过期：probe 的 401 已触发全局处理
+  }
+  if (r.status === 200) {
+    $('pwOld').value = $('pwNew').value = $('pwNew2').value = '';
+    state.token = ''; sessionStorage.removeItem('a2m_admin_token');
+    state.overview = null;
+    showAuth('运维登录', '口令已修改，请使用新口令重新登录。', '进入');
+    toast('口令已修改，请重新登录');
+    return;
+  }
+  if (r.status === 401) return fail('旧口令不正确');
+  if (r.status !== 401) fail(errMsg(r.data, '修改失败'));
+});
+
+/* ---------- 登录 / 退出 / 顶栏 ---------- */
+async function doAuth() {
+  const pw = $('pw').value;
+  $('authErr').hidden = true;
+  if (!pw) return authFail('请输入口令');
+  const st = await req('/api/admin/status', { noAuthRedirect: true });
+  state.configured = !!(st.data && st.data.configured);
+  const r = state.configured
+    ? await req('/api/admin/login', { method: 'POST', body: { password: pw }, noAuthRedirect: true })
+    : await req('/api/admin/setup', { method: 'POST', body: { password: pw }, noAuthRedirect: true });
+  if (r.status !== 200) return authFail(errMsg(r.data, state.configured ? '登录失败' : '设置失败'));
+  if (state.configured && r.data.token) state.token = r.data.token;
+  if (!state.configured) {
+    // setup 按契约只返回 {ok}，不含 token：用刚设置的口令自动登录一次换取 token
+    const lr = await req('/api/admin/login', { method: 'POST', body: { password: pw }, noAuthRedirect: true });
+    if (lr.status !== 200 || !lr.data.token) return authFail('口令已设置，但自动登录失败，请重试登录');
+    state.token = lr.data.token;
+  }
+  sessionStorage.setItem('a2m_admin_token', state.token);
+  const ok = await loadOverview();
+  if (!ok) return authFail('已进入，但数据加载失败，请点击刷新重试');
+  state.ev.loaded = false;
+  showApp(); renderOverview(); renderTrend();
+  toast('登录成功');
+}
+$('btnAuth').addEventListener('click', doAuth);
+$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
 
 $('btnLogout').addEventListener('click', async () => {
-  await req('/api/admin/logout', { method: 'POST' });
-  token = ''; sessionStorage.removeItem('a2m_admin_token');
-  location.reload();
+  await req('/api/admin/logout', { method: 'POST', noAuthRedirect: true });
+  state.token = ''; sessionStorage.removeItem('a2m_admin_token');
+  state.overview = null; state.ev.loaded = false;
+  showAuth('运维登录', '输入运维口令查看数据。', '进入');
+  toast('已退出');
 });
 
-$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnAuth').click(); });
+$('btnRefresh').addEventListener('click', async () => {
+  if (state.tab === 'events') { loadEvents(true); renderTrend(); return; }
+  const ok = await loadOverview();
+  if (!ok) return toast('刷新失败', 'err');
+  renderOverview(); renderTrend();
+  toast('已刷新');
+});
 
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab');
+  if (b) switchTab(b.dataset.tab);
+});
+
+/* ---------- 启动 ---------- */
+async function boot() {
+  const st = await req('/api/admin/status');
+  state.configured = !!(st.data && st.data.configured);
+  const authTitle = state.configured ? '运维登录' : '设置运维口令';
+  const authHint = state.configured ? '输入运维口令查看数据。' : '首次使用：设置一个口令（8-200 字符），用于保护运维数据。';
+  const authBtn = state.configured ? '进入' : '设置并进入';
+  if (state.token) {
+    const ok = await loadOverview();
+    if (ok) { showApp(); renderOverview(); renderTrend(); return; }
+    if (state.token) { state.token = ''; sessionStorage.removeItem('a2m_admin_token'); }
+  }
+  showAuth(authTitle, authHint, authBtn);
+}
 boot();
 </script>
 </body>

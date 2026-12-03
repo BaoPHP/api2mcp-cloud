@@ -16,7 +16,12 @@
     "test:auth": "node test/auth.js",
     "test:frontend-auth": "node test/frontend-auth.js",
     "test:seeds": "node test/official-seeds.js",
-    "test:admin": "node test/admin.js"
+    "test:admin": "node test/admin.js",
+    "test:cli-store": "node test/cli-store.js",
+    "test:cli-registry": "node test/cli-registry.js",
+    "test:cli-quota": "node test/cli-quota.js",
+    "test:cli-secrets": "node test/cli-secrets.js",
+    "test:cli": "node test/cli-store.js && node test/cli-registry.js && node test/cli-quota.js && node test/cli-secrets.js"
   },
   "license": "MIT",
   "engines": {
