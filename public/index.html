@@ -321,6 +321,7 @@
   <div class="tabs">
     <div class="tab active" data-tab="generate" id="tabGenerate">生成服务</div>
     <div class="tab" data-tab="mine" id="tabMine">我的 MCP 服务 <span id="mineCount" style="color:var(--faint)"></span></div>
+    <div class="tab" data-tab="market" id="tabMarket">MCP 市场 <span id="marketCount" style="color:var(--faint)"></span></div>
   </div>
 
   <div id="msg" class="msg"></div>
@@ -461,6 +462,12 @@
     <div id="svcList"></div>
   </div>
 
+  <!-- 市场视图 -->
+  <div id="viewMarket" class="hidden">
+    <p class="hint" style="margin:0 0 18px">社区公开分享的预配置 MCP Server。一键安装到你自己的工作区，自动生成独立 API Key；上游鉴权头不会被复制，需你自己配置。</p>
+    <div id="marketList"></div>
+  </div>
+
   <footer>
     api2mcp Cloud · 由 <a href="https://github.com/BaoPHP/api2mcp" target="_blank" rel="noopener">api2mcp</a> 驱动 · 数据仅保存在本应用
   </footer>
@@ -572,14 +579,42 @@
   function switchTab(name) {
     var tabs = document.querySelectorAll('.tab');
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === name);
-    if (name === 'generate') {
-      $('viewGenerate').classList.remove('hidden');
-      $('viewMine').classList.add('hidden');
-    } else {
-      $('viewGenerate').classList.add('hidden');
-      $('viewMine').classList.remove('hidden');
-      loadServices();
-    }
+    $('viewGenerate').classList.toggle('hidden', name !== 'generate');
+    $('viewMine').classList.toggle('hidden', name !== 'mine');
+    $('viewMarket').classList.toggle('hidden', name !== 'market');
+    if (name === 'mine') loadServices();
+    if (name === 'market') loadMarket();
+  }
+
+  function loadMarket() {
+    api('/api/market', 'GET').then(function (data) {
+      var list = data.services || [];
+      $('marketCount').textContent = '(' + list.length + ')';
+      if (!list.length) {
+        $('marketList').innerHTML = '<div class="empty"><div class="big">市场还是空的</div><div>在「我的 MCP 服务」里把自己的 Server 发布到市场，让其他人一键安装。</div></div>';
+        return;
+      }
+      var html = '';
+      list.forEach(function (s) {
+        html += '<div class="card" style="margin-bottom:12px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">' +
+            '<div style="min-width:0">' +
+              '<div style="font-weight:600;font-size:15px;margin-bottom:4px">' + escapeHtml(s.name) + '</div>' +
+              '<div class="hint" style="font-size:12px;word-break:break-all">' + escapeHtml(s.description || s.endpointPath) + '</div>' +
+            '</div>' +
+            '<button class="btn primary sm" data-act="install" data-slug="' + escapeHtml(s.slug) + '" style="white-space:nowrap">一键安装</button>' +
+          '</div>' +
+          '<div class="hint" style="font-size:12px;margin-top:10px">工具：' +
+            (s.toolNames && s.toolNames.length ? s.toolNames.slice(0, 8).map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(' ') : '—') +
+            (s.toolCount > 8 ? ' 等 ' + s.toolCount + ' 个' : '') +
+          '</div>' +
+          '<div class="hint" style="font-size:11px;margin-top:6px;color:var(--faint)">发布于 ' + escapeHtml((s.publishedAt || '').slice(0, 10)) + ' · ' + s.toolCount + ' 个只读工具</div>' +
+        '</div>';
+      });
+      $('marketList').innerHTML = html;
+    }).catch(function (e) {
+      $('marketList').innerHTML = '<div class="msg err">加载市场失败：' + escapeHtml(e.message || e) + '</div>';
+    });
   }
 
   function loadServices() {
@@ -618,6 +653,7 @@
             '<div class="svc-meta"><span class="badge">' + meths + '</span> · 创建于 ' + escapeHtml(String(s.createdAt).slice(0, 10)) + ' · ' + escapeHtml(s.slug) + '</div></div>' +
             '<div class="svc-actions">' +
               '<button class="btn sm" data-act="detail" data-id="' + s.id + '">详情</button>' +
+              '<button class="btn sm" data-act="publish" data-id="' + s.id + '" data-published="' + (s.published ? '1' : '0') + '">' + (s.published ? '取消发布' : '发布到市场') + '</button>' +
               '<button class="btn sm" data-act="rotate" data-id="' + s.id + '">重置 Key</button>' +
               '<button class="btn sm danger" data-act="delete" data-id="' + s.id + '">删除</button>' +
             '</div>' +
@@ -937,6 +973,26 @@
             toast('已导出独立 server');
           })
           .catch(function (err) { showMsg(err.message, 'err'); });
+      }
+      else if (kind === 'publish') {
+        var willPublish = act.getAttribute('data-published') !== '1';
+        if (!willPublish && !confirm('取消发布？其他人将无法再从市场安装此 Server（已安装的不受影响）。')) return;
+        api('/api/services/' + encodeURIComponent(idd) + '/publish', 'POST', { published: willPublish })
+          .then(function () { toast(willPublish ? '已发布到市场' : '已取消发布'); loadServices(); })
+          .catch(function (err) { showMsg(err.message, 'err'); });
+      }
+      else if (kind === 'install') {
+        var slug = act.getAttribute('data-slug');
+        api('/api/market/' + encodeURIComponent(slug) + '/install', 'POST', {}).then(function (data) {
+          var ta = document.createElement('textarea');
+          ta.value = data.apiKey;
+          document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          alert('安装成功！新 API Key（仅显示一次' + (ok ? '，已复制到剪贴板' : '') + '）：\n' + data.apiKey +
+            '\n\n注意：上游鉴权头未复制，请到「我的 MCP 服务 → 详情」里自行配置后再调用。');
+          switchTab('mine');
+        }).catch(function (err) { showMsg(err.message, 'err'); });
       }
       else if (kind === 'delete') {
         if (!confirm('确定删除这个 MCP Server？此操作不可恢复。')) return;

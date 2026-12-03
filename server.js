@@ -255,6 +255,46 @@ async function apiRotateKey(req, res, id) {
   return json(res, 200, { apiKey: newKey });
 }
 
+// ---------------------------------------------------------------------------
+// 市场（Market）：发布 / 目录 / 一键安装
+// ---------------------------------------------------------------------------
+
+// 发布或取消发布自己的服务到市场（需 owner key）。
+async function apiPublishService(req, res, id) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const body = await readJson(req).catch(() => ({}));
+  const published = !!(body && body.published);
+  const view = store.setPublished(id, oh, published);
+  if (!view) return json(res, 404, { error: '服务不存在' });
+  generator.log(`${published ? 'published' : 'unpublished'} ${id} (slug=${view.slug})`);
+  return json(res, 200, { service: view });
+}
+
+// 市场目录：公开可读，无需鉴权。只返回脱敏的公开字段。
+async function apiMarketList(req, res) {
+  return json(res, 200, { services: store.marketList() });
+}
+
+// 一键安装：把已发布服务复制到当前工作区，生成全新服务与新 API Key。
+async function apiInstallService(req, res, slug) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const owned = store.readServices().filter(s => s.ownerHash === oh);
+  if (owned.length >= FREE_QUOTA) {
+    return json(res, 403, { error: `免费额度为 ${FREE_QUOTA} 个 MCP Server，已达上限。请先删除闲置服务。`, code: 'QUOTA_EXCEEDED' });
+  }
+  const result = store.installPublished(slug, oh);
+  if (!result) return json(res, 404, { error: '市场中没有该 Server' });
+  const tools = generator.buildTools(store.readSpec(result.record.id), result.record.config);
+  generator.log(`installed ${slug} -> ${result.record.id} (${tools.length} tools)`);
+  return json(res, 201, {
+    service: store.publicView(result.record),
+    apiKey: result.apiKeyPlain,
+    toolCount: tools.length
+  });
+}
+
 // 调用统计：owner key 鉴权，返回该服务的累计调用数据（支撑按量付费 / 额度升级）。
 async function apiGetStats(req, res, id) {
   const oh = ownerHashFromReq(req);
@@ -767,6 +807,14 @@ const server = http.createServer(async (req, res) => {
 
     const exportMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/export$/.exec(p);
     if (exportMatch && req.method === 'GET') return await apiExportService(req, res, exportMatch[1]);
+
+    const publishMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/publish$/.exec(p);
+    if (publishMatch && req.method === 'POST') return await apiPublishService(req, res, publishMatch[1]);
+
+    if (p === '/api/market' && req.method === 'GET') return await apiMarketList(req, res);
+
+    const installMatch = /^\/api\/market\/([a-z0-9-]+)\/install$/.exec(p);
+    if (installMatch && req.method === 'POST') return await apiInstallService(req, res, installMatch[1]);
 
     const svcMatch = /^\/api\/services\/([a-zA-Z0-9]+)(\/rotate-key)?$/.exec(p);
     if (svcMatch) {
