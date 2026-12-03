@@ -6,92 +6,168 @@
 <title>api2mcp Cloud — 运维管理台</title>
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/layout.css"><link rel="stylesheet" href="/css/components.css">
 <style>
-  body { background: var(--bg); }
-  .admin-wrap { max-width: 1100px; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-8); }
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); }
-  .topbar h1 { font-size: var(--fs-h2); font-weight: var(--fw-650); }
-  .topbar-right { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-  .tabs { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); padding: 3px; }
-  .tab { border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 13px; font-weight: var(--fw-500); padding: 6px 13px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
-  .tab:hover { color: var(--ink); background: var(--bg); }
-  .tab.active { background: var(--brand); color: #fff; }
-  .admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); box-shadow: var(--shadow-sm); }
-  .admin-card h2 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-3); }
-  .auth-box { max-width: 400px; margin: 12vh auto; }
-  .auth-box input { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: var(--fs-body); margin-bottom: var(--sp-3); }
-  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); }
-  .kpi { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); }
-  .kpi .num { font-size: 22px; font-weight: var(--fw-650); }
-  .kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 2px; }
-  .gen-at { font-size: var(--fs-aux); color: var(--muted); margin-top: var(--sp-3); }
-  table.admin { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.admin th { text-align: left; color: var(--muted); font-weight: var(--fw-500); padding: var(--sp-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
-  table.admin th.sortable { cursor: pointer; user-select: none; }
-  table.admin th.sortable:hover { color: var(--ink); }
-  table.admin th .arr { font-size: 10px; color: var(--brand); }
-  table.admin td { padding: var(--sp-2); border-bottom: 1px solid var(--line); vertical-align: middle; }
-  table.admin tr:last-child td { border-bottom: 0; }
-  table.admin .mono { font-family: var(--mono); font-size: 11.5px; }
-  table.admin .meta-cell { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-size: 11px; white-space: nowrap; }
-  .pill.ok { background: var(--ok-soft); color: var(--ok); }
-  .pill.dim { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
-  .pill.warn { background: var(--warn-soft); color: var(--warn); }
-  .pill.err { background: var(--danger-soft); color: var(--danger); }
-  .pill.brand { background: var(--brand-soft); color: var(--brand); }
-  .err-box { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3); font-size: 12.5px; margin-bottom: var(--sp-3); }
-  .toolbar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
-  .toolbar input, .toolbar select { width: auto; }
-  .toolbar .search { flex: 1; min-width: 200px; max-width: 340px; }
-  .toolbar .count { font-size: var(--fs-aux); color: var(--muted); margin-left: auto; }
-  .rowbtns { display: flex; gap: var(--sp-1); white-space: nowrap; }
-  /* 近 7 天趋势（纯 div 柱状） */
-  .trend { display: flex; gap: var(--sp-3); align-items: flex-end; }
-  .trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-  .trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 120px; width: 100%; }
-  .trend-bar { width: 14px; border-radius: 3px 3px 0 0; min-height: 2px; }
-  .trend-bar.ok { background: var(--brand); }
-  .trend-bar.warn { background: var(--warn); }
-  .trend-bar.dim { background: var(--line-strong); }
-  .trend-day { font-size: 11px; color: var(--muted); white-space: nowrap; }
-  .trend-num { font-size: 11px; color: var(--ink); font-weight: var(--fw-600); }
-  .legend { display: flex; gap: var(--sp-4); font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-3); flex-wrap: wrap; }
-  .legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
-  .legend .dot.ok { background: var(--brand); }
-  .legend .dot.warn { background: var(--warn); }
-  .legend .dot.dim { background: var(--line-strong); }
-  /* 模态 */
-  .modal-overlay { position: fixed; inset: 0; background: rgba(26, 29, 36, .45); display: flex; align-items: center; justify-content: center; z-index: 100; padding: var(--sp-4); }
-  .modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 440px; max-width: 100%; max-height: 86vh; overflow: auto; padding: var(--sp-5); }
-  .modal h3 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-2); }
-  .modal-desc { color: var(--muted); font-size: 13px; line-height: 1.6; margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
-  .modal textarea { min-height: 72px; }
-  .modal-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
-  .f-err { display: block; color: var(--danger); font-size: var(--fs-aux); margin-top: 4px; }
-  .pw-form { max-width: 380px; }
-  .pw-form input { margin-bottom: var(--sp-3); }
-  @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .admin-wrap { padding: var(--sp-4); } .tabs { overflow-x: auto; max-width: 100%; } }
+/* ================================================================
+   管理台视觉体系（零依赖，tokens.css 变量驱动）
+   分块：布局骨架 / 侧边栏 / 顶栏 / 卡片 / KPI / 表格 / 徽章 /
+        工具栏 / 空态与加载 / 趋势 / 模态 / 登录 / 响应式
+   ================================================================ */
+
+/* ---------- 布局骨架：侧边栏 + 主内容区 ---------- */
+body { background: var(--bg); }
+.shell { display: flex; min-height: 100vh; align-items: flex-start; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.admin-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); }
+
+/* ---------- 侧边栏导航 ---------- */
+.sidebar { width: 224px; flex: none; align-self: stretch; background: var(--surface); border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; }
+.brand { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-5) var(--sp-4) var(--sp-4); border-bottom: 1px solid var(--line); }
+.brand-mark { width: 32px; height: 32px; flex: none; border-radius: var(--radius-md); background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: var(--fw-650); letter-spacing: .02em; }
+.brand-name { font-size: 13.5px; font-weight: var(--fw-650); line-height: 1.3; }
+.brand-sub { font-size: 11px; color: var(--muted); }
+.nav { flex: 1; overflow-y: auto; padding: var(--sp-3) var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: 2px; }
+.nav-group { font-size: 11px; color: var(--faint); font-weight: var(--fw-500); letter-spacing: .05em; padding: var(--sp-3) var(--sp-3) var(--sp-1); }
+.nav-item { position: relative; display: flex; align-items: center; gap: var(--sp-2); border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 13.5px; font-weight: var(--fw-500); padding: 8px var(--sp-3) 8px calc(var(--sp-3) - 3px); border-radius: var(--radius-md); cursor: pointer; text-align: left; white-space: nowrap; transition: background .12s, color .12s; }
+.nav-item:hover { background: var(--bg); color: var(--ink); }
+.nav-item .ic { width: 20px; flex: none; text-align: center; font-size: 14px; color: var(--faint); }
+.nav-item.active { background: var(--brand-soft); color: var(--brand); font-weight: var(--fw-600); }
+.nav-item.active::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
+.nav-item.active .ic { color: var(--brand); }
+.side-foot { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); font-size: 11px; color: var(--faint); line-height: 1.5; }
+
+/* ---------- 顶栏 ---------- */
+.topbar { position: sticky; top: 0; z-index: 20; background: rgba(247, 248, 250, .92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+.topbar-inner { max-width: 1200px; margin: 0 auto; padding: var(--sp-3) var(--sp-6); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.topbar h1 { font-size: var(--fs-h2); font-weight: var(--fw-650); }
+.topbar-right { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* ---------- 卡片 ---------- */
+.admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); box-shadow: var(--shadow-sm); }
+.admin-card h2 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-3); }
+.admin-card h2 .sub { font-size: var(--fs-aux); color: var(--muted); font-weight: var(--fw-400); margin-left: var(--sp-2); }
+
+/* ---------- 标签切换淡入 ---------- */
+.tab-panel { animation: panelIn .15s ease both; }
+@keyframes panelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- KPI 卡（语义色左条 + hover 浮起） ---------- */
+.kpi-group { margin-bottom: var(--sp-4); }
+.kpi-group:last-child { margin-bottom: 0; }
+.kpi-group__title { font-size: 11px; color: var(--faint); font-weight: var(--fw-600); letter-spacing: .06em; margin-bottom: var(--sp-2); }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
+.kpi { position: relative; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); transition: transform .15s, box-shadow .15s; }
+.kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--line-strong); }
+.kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.kpi--brand::before { background: var(--brand); }
+.kpi--ok::before { background: var(--ok); }
+.kpi--warn::before { background: var(--warn); }
+.kpi--danger::before { background: var(--danger); }
+.kpi .num { font-size: 22px; font-weight: var(--fw-650); font-family: var(--mono); letter-spacing: -.02em; }
+.kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 2px; }
+.gen-at { font-size: var(--fs-aux); color: var(--muted); margin-top: var(--sp-3); }
+
+/* ---------- 表格 ---------- */
+.tbl-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: var(--radius-md); }
+table.admin { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+table.admin th { position: sticky; top: 0; z-index: 1; text-align: left; background: var(--bg); color: var(--muted); font-weight: var(--fw-500); padding: var(--sp-2) var(--sp-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+table.admin th.sortable { cursor: pointer; user-select: none; }
+table.admin th.sortable:hover { color: var(--ink); }
+table.admin th .arr { font-size: 10px; color: var(--brand); }
+table.admin td { padding: var(--sp-2); border-bottom: 1px solid var(--line); vertical-align: middle; background: var(--surface); }
+table.admin tbody tr:nth-child(even) td { background: #fafbfd; }
+table.admin tbody tr:hover td { background: var(--brand-soft); }
+table.admin tbody tr:last-child td { border-bottom: 0; }
+table.admin .mono { font-family: var(--mono); font-size: 11.5px; }
+table.admin .meta-cell { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+table.admin th.num, table.admin td.num { text-align: right; font-family: var(--mono); font-size: 11.5px; }
+table.admin th.ops, table.admin td.ops { text-align: right; }
+
+/* ---------- 徽章体系 ---------- */
+.pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-size: 11px; white-space: nowrap; border: 1px solid transparent; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-line); }
+.pill.dim { background: var(--bg); color: var(--muted); border-color: var(--line); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-line); }
+.pill.err { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-line); }
+.pill.brand { background: var(--brand-soft); color: var(--brand); border-color: #dbe1ff; }
+
+/* ---------- 工具栏 / 搜索（内嵌图标） ---------- */
+.err-box { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3); font-size: 12.5px; margin-bottom: var(--sp-3); }
+.toolbar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.toolbar select { width: auto; }
+.search-wrap { position: relative; flex: 1; min-width: 200px; max-width: 340px; }
+.search-wrap::before { content: "\2315"; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 15px; pointer-events: none; }
+.search-wrap input { width: 100%; padding-left: 30px; }
+.toolbar .count { font-size: var(--fs-aux); color: var(--muted); margin-left: auto; }
+.rowbtns { display: flex; gap: var(--sp-1); white-space: nowrap; justify-content: flex-end; }
+
+/* ---------- 空态 / 加载态 ---------- */
+.state-box { text-align: center; padding: var(--sp-8) var(--sp-4); }
+.state-icon { width: 48px; height: 48px; margin: 0 auto var(--sp-3); border-radius: 50%; background: var(--brand-soft); color: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.state-icon.warn { background: var(--warn-soft); color: var(--warn); }
+.state-icon.err { background: var(--danger-soft); color: var(--danger); }
+.state-title { font-weight: var(--fw-600); font-size: 14px; }
+.state-desc { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.state-box .btn { margin-top: var(--sp-4); }
+.loading-box { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-8) var(--sp-4); color: var(--muted); font-size: 13px; }
+.loading-box .spinner { width: 18px; height: 18px; border: 2px solid rgba(79, 70, 229, .2); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 近 7 天趋势（纯 div 柱状） ---------- */
+.trend { display: flex; gap: var(--sp-3); align-items: flex-end; }
+.trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 120px; width: 100%; }
+.trend-bar { width: 14px; border-radius: 3px 3px 0 0; min-height: 2px; }
+.trend-bar.ok { background: var(--brand); }
+.trend-bar.warn { background: var(--warn); }
+.trend-bar.dim { background: var(--line-strong); }
+.trend-day { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.trend-num { font-size: 11px; color: var(--ink); font-weight: var(--fw-600); }
+.legend { display: flex; gap: var(--sp-4); font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.legend .dot.ok { background: var(--brand); }
+.legend .dot.warn { background: var(--warn); }
+.legend .dot.dim { background: var(--line-strong); }
+
+/* ---------- 模态 ---------- */
+.modal-overlay { position: fixed; inset: 0; background: rgba(26, 29, 36, .45); display: flex; align-items: center; justify-content: center; z-index: 100; padding: var(--sp-4); }
+.modal { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 440px; max-width: 100%; max-height: 86vh; overflow: auto; padding: var(--sp-5); animation: modalIn .15s ease both; }
+@keyframes modalIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.modal h3 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-2); }
+.modal-alert { width: 40px; height: 40px; margin: 0 auto var(--sp-3); border-radius: 50%; background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger); display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: var(--fw-650); }
+.modal--danger h3 { text-align: center; }
+.modal--danger .modal-desc { text-align: center; }
+.modal-desc { color: var(--muted); font-size: 13px; line-height: 1.6; margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
+.modal textarea { min-height: 72px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+.f-err { display: block; color: var(--danger); font-size: var(--fs-aux); margin-top: 4px; }
+.pw-form { max-width: 380px; }
+.pw-form input { margin-bottom: var(--sp-3); }
+
+/* ---------- 登录框 ---------- */
+.auth-stage { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: var(--sp-6); }
+.auth-box { max-width: 400px; width: 100%; margin-top: 14vh; }
+.auth-box .brand { border: 0; padding: 0 0 var(--sp-4); justify-content: center; }
+.auth-box input { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: var(--fs-body); margin-bottom: var(--sp-3); }
+
+/* ---------- 响应式：<760px 侧边栏折叠为顶部横向标签 ---------- */
+@media (max-width: 760px) {
+  .shell { flex-direction: column; }
+  .sidebar { width: 100%; height: auto; position: static; flex-direction: column; border-right: 0; border-bottom: 1px solid var(--line); }
+  .brand { padding: var(--sp-3) var(--sp-4); }
+  .nav { flex-direction: row; overflow-x: auto; padding: var(--sp-2) var(--sp-3); gap: var(--sp-1); }
+  .nav-group, .side-foot { display: none; }
+  .nav-item { padding: 6px var(--sp-3) 6px calc(var(--sp-3) - 3px); }
+  .nav-item.active::before { top: auto; bottom: 0; left: 6px; right: 6px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+  .admin-wrap { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
+  .topbar-inner { padding: var(--sp-2) var(--sp-4); }
+  .kpi-row { grid-template-columns: repeat(2, 1fr); }
+}
 </style>
 </head>
 <body>
-<div class="admin-wrap">
-  <div class="topbar" id="topbar" hidden>
-    <h1>api2mcp 运维管理台</h1>
-    <div class="topbar-right">
-      <nav class="tabs" id="tabs">
-        <button class="tab active" data-tab="overview" type="button">总览</button>
-        <button class="tab" data-tab="services" type="button">用户服务</button>
-        <button class="tab" data-tab="intents" type="button">扩容登记</button>
-        <button class="tab" data-tab="events" type="button">事件流</button>
-        <button class="tab" data-tab="settings" type="button">设置</button>
-      </nav>
-      <button class="btn btn--sm btn--quiet" id="btnRefresh" type="button">刷新</button>
-      <button class="btn btn--sm btn--quiet" id="btnLogout" type="button">退出</button>
-    </div>
-  </div>
-
-  <!-- 登录/设置口令 -->
+<!-- 登录/设置口令 -->
+<div class="auth-stage" id="authStage">
   <div class="admin-card auth-box" id="authBox">
+    <div class="brand"><span class="brand-mark">A2</span><div><div class="brand-name">api2mcp Cloud</div><div class="brand-sub">运维管理台</div></div></div>
     <h2 id="authTitle">设置运维口令</h2>
     <p class="hint" style="margin-bottom:12px" id="authHint">首次使用：设置一个口令（8-200 字符），用于保护运维数据。</p>
     <div class="err-box" id="authErr" hidden></div>
@@ -99,14 +175,45 @@
     <button class="btn btn--primary btn--block" id="btnAuth" type="button">进入</button>
     <p class="hint hint--aux" style="margin-top:10px">提示：本页数据仅限运维者；owner 只显示 8 位前缀，不包含任何 API Key。</p>
   </div>
+</div>
 
-  <!-- 管理台主体 -->
-  <div id="app" hidden>
+<!-- 管理台主体：侧边栏 + 内容区 -->
+<div class="shell" id="shell" hidden>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">A2</span>
+      <div><div class="brand-name">api2mcp Cloud</div><div class="brand-sub">运维管理台</div></div>
+    </div>
+    <nav class="nav" id="tabs">
+      <div class="nav-group">运营</div>
+      <button class="tab nav-item active" data-tab="overview" type="button"><span class="ic">▦</span>总览</button>
+      <button class="tab nav-item" data-tab="users" type="button"><span class="ic">◉</span>用户管理</button>
+      <button class="tab nav-item" data-tab="services" type="button"><span class="ic">⬢</span>用户服务</button>
+      <div class="nav-group">增长</div>
+      <button class="tab nav-item" data-tab="intents" type="button"><span class="ic">↗</span>扩容登记</button>
+      <button class="tab nav-item" data-tab="events" type="button"><span class="ic">≋</span>事件流</button>
+      <div class="nav-group">系统</div>
+      <button class="tab nav-item" data-tab="settings" type="button"><span class="ic">⚙</span>设置</button>
+    </nav>
+    <div class="side-foot">数据仅限运维者可见<br>owner 仅展示 8 位前缀</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 id="pageTitle">总览</h1>
+        <div class="topbar-right">
+          <span class="pill ok">运维会话</span>
+          <button class="btn btn--sm btn--quiet" id="btnRefresh" type="button">刷新</button>
+          <button class="btn btn--sm btn--quiet" id="btnLogout" type="button">退出</button>
+        </div>
+      </div>
+    </header>
+    <div class="admin-wrap" id="app">
     <!-- 总览 -->
     <section class="tab-panel" data-panel="overview">
       <div class="admin-card">
         <h2>核心指标</h2>
-        <div class="kpi-grid" id="kpiGrid"></div>
+        <div id="kpiGrid"></div>
         <p class="gen-at" id="genAt"></p>
       </div>
       <div class="admin-card">
@@ -120,15 +227,33 @@
       </div>
     </section>
 
+    <!-- 用户管理 -->
+    <section class="tab-panel" data-panel="users" hidden>
+      <div class="admin-card">
+        <h2>用户概览</h2>
+        <div class="kpi-row" id="userKpiGrid"></div>
+      </div>
+      <div class="admin-card">
+        <h2>注册账号</h2>
+        <div class="toolbar">
+          <div class="search-wrap"><input type="text" id="userSearch" placeholder="搜索邮箱 / owner 前缀"></div>
+          <span class="count" id="userCount"></span>
+        </div>
+        <div id="userAcctBox"></div>
+        <h2 style="margin-top:var(--sp-5)">未注册工作区<span class="sub">浏览器匿名使用、未注册账号的工作区</span></h2>
+        <div id="userAnonBox"></div>
+      </div>
+    </section>
+
     <!-- 用户服务 -->
     <section class="tab-panel" data-panel="services" hidden>
       <div class="admin-card">
         <h2>用户服务</h2>
         <div class="toolbar">
-          <input type="text" id="svcSearch" class="search" placeholder="搜索名称 / slug / owner 前缀">
+          <div class="search-wrap"><input type="text" id="svcSearch" placeholder="搜索名称 / slug / owner 前缀"></div>
           <span class="count" id="svcCount"></span>
         </div>
-        <div style="overflow-x:auto" id="svcBox"></div>
+        <div id="svcBox"></div>
       </div>
     </section>
 
@@ -137,7 +262,7 @@
       <div class="admin-card">
         <h2>扩容登记</h2>
         <p class="hint" style="margin-bottom:10px">用户点击「额度不够？申请更多」产生的登记，按工作区聚合。「授予额度」会先写入配额再标记为 granted。</p>
-        <div style="overflow-x:auto" id="intentBox"></div>
+        <div id="intentBox"></div>
       </div>
     </section>
 
@@ -160,8 +285,8 @@
           <button class="btn btn--sm btn--quiet" id="evReload" type="button">重新加载</button>
           <span class="count" id="evCount"></span>
         </div>
-        <div style="overflow-x:auto" id="evBox"></div>
-        <div style="margin-top:var(--sp-3)" id="evMoreWrap"></div>
+        <div id="evBox"></div>
+        <div style="margin-top:var(--sp-3);text-align:center" id="evMoreWrap"></div>
       </div>
     </section>
 
@@ -179,8 +304,9 @@
         </div>
       </div>
     </section>
-  </div>
-</div>
+    </div><!-- /admin-wrap -->
+  </div><!-- /main -->
+</div><!-- /shell -->
 
 <!-- toast（复用 components.css .toast 风格） -->
 <div class="toast" id="toast" role="status" aria-live="polite">
@@ -205,6 +331,7 @@ const state = {
   tab: 'overview',
   overview: null,
   svc: { q: '', sortKey: 'monthCalls', sortDir: 'desc', view: [] },
+  users: { q: '', data: null, loaded: false, loading: false, failed: false, acctView: [], anonView: [] },
   intentView: [],
   ev: { type: '', limit: 50, events: [], truncated: false, loaded: false, loading: false }
 };
@@ -252,7 +379,9 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay
 function confirmModal(opts) {
   return new Promise((resolve) => {
     modalResolve = resolve;
+    $('modalBox').className = 'modal' + (opts.danger ? ' modal--danger' : '');
     $('modalBox').innerHTML = `
+      ${opts.danger ? '<div class="modal-alert">!</div>' : ''}
       <h3>${esc(opts.title || '确认操作')}</h3>
       <p class="modal-desc">${esc(opts.message || '')}</p>
       <div class="modal-actions">
@@ -269,6 +398,7 @@ function formModal(opts) {
   return new Promise((resolve) => {
     modalResolve = resolve;
     const fields = opts.fields || [];
+    $('modalBox').className = 'modal';
     $('modalBox').innerHTML = `
       <h3>${esc(opts.title || '')}</h3>
       ${opts.desc ? `<p class="modal-desc">${esc(opts.desc)}</p>` : ''}
@@ -306,11 +436,24 @@ function formModal(opts) {
   });
 }
 
+/* ---------- 通用空态 / 加载态 ---------- */
+function loadingBox(msg) { return `<div class="loading-box"><span class="spinner"></span>${esc(msg || '加载中…')}</div>`; }
+function emptyBox(icon, title, desc, opts) {
+  opts = opts || {};
+  return `<div class="state-box">
+    <div class="state-icon ${opts.tone || ''}">${icon}</div>
+    <div class="state-title">${esc(title)}</div>
+    ${desc ? `<div class="state-desc">${esc(desc)}</div>` : ''}
+    ${opts.btnText ? `<button class="btn btn--sm ${opts.btnDanger ? 'btn--danger' : 'btn--quiet'}" id="${opts.btnId || 'stateBtn'}" type="button">${esc(opts.btnText)}</button>` : ''}
+  </div>`;
+}
+function tblWrap(html) { return `<div class="tbl-wrap">${html}</div>`; }
+function bindStateRetry(id, fn) { const b = $(id); if (b) b.addEventListener('click', fn); }
+
 /* ---------- 视图切换 ---------- */
 function showAuth(title, hint, btnText) {
-  $('authBox').hidden = false;
-  $('app').hidden = true;
-  $('topbar').hidden = true;
+  $('authStage').hidden = false;
+  $('shell').hidden = true;
   $('authTitle').textContent = title;
   $('authHint').textContent = hint;
   $('btnAuth').textContent = btnText;
@@ -331,16 +474,24 @@ function onUnauthorized() {
 }
 
 function showApp() {
-  $('authBox').hidden = true;
-  $('app').hidden = false;
-  $('topbar').hidden = false;
+  $('authStage').hidden = true;
+  $('shell').hidden = false;
   switchTab(state.tab);
 }
+const TAB_TITLES = { overview: '总览', users: '用户管理', services: '用户服务', intents: '扩容登记', events: '事件流', settings: '设置' };
 function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  const pt = $('pageTitle'); if (pt) pt.textContent = TAB_TITLES[tab] || 'api2mcp';
+  // 重触发淡入动画
+  const panel = document.querySelector('.tab-panel:not([hidden])');
+  if (panel) { panel.style.animation = 'none'; void panel.offsetWidth; panel.style.animation = ''; }
   if (tab === 'overview') renderOverview();
+  if (tab === 'users') {
+    renderUsers();
+    if (!state.users.loaded && !state.users.loading) loadUsers().then((ok) => { if (ok) renderUsers(); });
+  }
   if (tab === 'services') renderServices();
   if (tab === 'intents') renderIntents();
   if (tab === 'events' && !state.ev.loaded) loadEvents();
@@ -354,20 +505,26 @@ async function loadOverview() {
 }
 function renderOverview() {
   const d = state.overview;
-  if (!d) { $('kpiGrid').innerHTML = ''; $('genAt').textContent = '加载中…'; return; }
+  if (!d) { $('kpiGrid').innerHTML = loadingBox('核心指标加载中…'); $('genAt').textContent = ''; return; }
   const t = d.totals || {};
-  const kpis = [
-    ['服务总数', t.services], ['已发布', t.published],
-    ['累计调用', t.totalCalls], ['本月调用', t.monthCalls],
-    ['统计月份', t.month], ['生成成功', t.generateOk],
-    ['生成失败', t.generateFailed], ['市场安装', t.marketInstalls],
-    ['市场发布', t.marketPublishes], ['配额触顶', t.quotaExceeded],
-    ['扩容登记', t.upgradeIntents], ['登记工作区', t.intentOwners],
-    ['待处理', t.intentNew], ['已授予', t.intentGranted],
-    ['已拒绝', t.intentDenied]
+  const groups = [
+    ['规模', [
+      ['服务总数', t.services, 'brand'], ['已发布', t.published, 'ok'],
+      ['登记工作区', t.intentOwners, 'warn'], ['统计月份', t.month, '']
+    ]],
+    ['使用', [
+      ['本月调用', t.monthCalls, 'brand'], ['累计调用', t.totalCalls, 'brand'],
+      ['生成成功', t.generateOk, 'ok'], ['生成失败', t.generateFailed, 'danger']
+    ]],
+    ['商业信号', [
+      ['市场发布', t.marketPublishes, 'ok'], ['市场安装', t.marketInstalls, 'brand'],
+      ['配额触顶', t.quotaExceeded, 'danger'], ['扩容登记', t.upgradeIntents, 'warn'],
+      ['待处理', t.intentNew, 'warn'], ['已授予', t.intentGranted, 'ok'], ['已拒绝', t.intentDenied, '']
+    ]]
   ];
-  $('kpiGrid').innerHTML = kpis.map(([l, v]) =>
-    `<div class="kpi"><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+  $('kpiGrid').innerHTML = groups.map(([g, items]) =>
+    `<div class="kpi-group"><div class="kpi-group__title">${esc(g)}</div><div class="kpi-row">${items.map(([l, v, tone]) =>
+      `<div class="kpi${tone ? ' kpi--' + tone : ''}"><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`).join('')}</div></div>`).join('');
   $('genAt').textContent = '数据生成时间：' + fmtTime(d.generatedAt);
   renderIntents(); // 扩容登记标签复用同一数据
   renderServices();
@@ -377,7 +534,7 @@ function renderOverview() {
 async function renderTrend() {
   const d = state.overview;
   const box = $('trendBox');
-  box.innerHTML = '<p class="hint">趋势加载中…</p>';
+  box.innerHTML = loadingBox('趋势加载中…');
   const base = d && d.generatedAt ? new Date(d.generatedAt) : new Date();
   if (isNaN(base)) base.setTime(Date.now());
   const keys = []; const labels = {};
@@ -414,6 +571,174 @@ async function renderTrend() {
   }).join('') + '</div>';
 }
 
+/* ---------- 用户管理 ---------- */
+async function loadUsers() {
+  if (state.users.loading) return state.users.loaded;
+  state.users.loading = true;
+  const r = await req('/api/admin/users');
+  state.users.loading = false;
+  if (r.status !== 200) {
+    state.users.failed = true;
+    if (r.status !== 401) toast(errMsg(r.data, '用户数据加载失败'), 'err');
+    return false;
+  }
+  state.users.data = r.data;
+  state.users.loaded = true;
+  state.users.failed = false;
+  return true;
+}
+async function refreshUsers() {
+  await Promise.all([loadUsers(), loadOverview()]);
+  renderUsers();
+}
+function quotaCell(u) {
+  const q = u.quota;
+  if (!q) return '<span class="pill dim">默认</span>';
+  const calls = Number(q.callsPerMonth) > 0 ? fmtNum(q.callsPerMonth) : '不限';
+  return `<span class="pill brand" title="${esc(q.note || '')}">${esc(fmtNum(q.servers))} 个 / ${esc(calls)} 次·月</span>`;
+}
+function userIntentCell(u) {
+  const it = u.intent;
+  if (!it || !it.status) return '—';
+  if (it.status === 'granted') return intentPill('granted');
+  if (it.status === 'denied') return intentPill('denied');
+  return intentPill('new') + (it.count ? ` <span class="hint hint--aux">×${esc(fmtNum(it.count))}</span>` : '');
+}
+function userRow(u, i, kind) {
+  const dis = !u.ownerFull ? ' disabled title="缺少完整 ownerHash（ownerFull），无法执行操作"' : '';
+  const svc = `${esc(fmtNum(u.services))}${u.published ? ` <span class="hint hint--aux">已发布 ${esc(fmtNum(u.published))}</span>` : ''}`;
+  const ident = kind === 'acct'
+    ? `<td>${esc(u.email || '—')}</td><td class="mono">${esc(u.owner)}…</td><td>${esc(u.createdAt || '—')}</td>`
+    : `<td class="mono">${esc(u.owner)}… <span class="pill dim">匿名</span></td>`;
+  const btns = `<div class="rowbtns">
+    <button class="btn btn--sm btn--quiet" data-act="quota" data-kind="${kind}" data-i="${i}"${dis}>配额</button>
+    ${u.intent && u.intent.status === 'new' ? `<button class="btn btn--sm btn--quiet" data-act="grant" data-kind="${kind}" data-i="${i}"${dis}>授予</button>
+    <button class="btn btn--sm btn--danger" data-act="deny" data-kind="${kind}" data-i="${i}"${dis}>拒绝</button>` : ''}
+    <button class="btn btn--sm btn--danger" data-act="deluser" data-kind="${kind}" data-i="${i}"${dis}>删除</button>
+  </div>`;
+  return `<tr>${ident}
+    <td class="num">${svc}</td>
+    <td class="num">${esc(fmtNum(u.monthCalls))}</td><td class="num">${esc(fmtNum(u.totalCalls))}</td>
+    <td>${quotaCell(u)}</td><td>${userIntentCell(u)}</td>
+    <td class="ops">${btns}</td>
+  </tr>`;
+}
+function renderUsers() {
+  const st = state.users;
+  const kpi = $('userKpiGrid'), acct = $('userAcctBox'), anon = $('userAnonBox');
+  if (st.loading && !st.data) {
+    kpi.innerHTML = ''; acct.innerHTML = loadingBox('用户数据加载中…'); anon.innerHTML = ''; $('userCount').textContent = ''; return;
+  }
+  if (!st.data) {
+    kpi.innerHTML = '';
+    acct.innerHTML = st.failed ? emptyBox('!', '用户数据加载失败', '请点击顶栏「刷新」重试。', { tone: 'err', btnText: '重试加载', btnId: 'userRetryBtn' }) : loadingBox('用户数据加载中…');
+    bindStateRetry('userRetryBtn', () => { state.users.failed = false; loadUsers().then((ok) => { if (ok) renderUsers(); }); });
+    anon.innerHTML = ''; $('userCount').textContent = ''; return;
+  }
+  const t = st.data.totals || {};
+  kpi.innerHTML = [['注册账号数', t.accounts, 'brand'], ['匿名工作区数', t.anonymousWorkspaces, 'warn'], ['总服务数', t.totalServices, 'ok'], ['本月总调用', t.totalMonthCalls, 'brand']]
+    .map(([l, v, tone]) => `<div class="kpi kpi--${tone}"><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+  const q = st.q.trim().toLowerCase();
+  const match = (u) => !q || String(u.email || '').toLowerCase().includes(q) || String(u.owner || '').toLowerCase().startsWith(q) || String(u.owner || '').toLowerCase().includes(q);
+  const accts = (st.data.users || []).filter(match);
+  const anons = (st.data.anonymous || []).filter(match);
+  st.acctView = accts; st.anonView = anons;
+  $('userCount').textContent = `注册 ${accts.length} / 匿名 ${anons.length}` + (q ? `（共 ${(st.data.users || []).length} + ${(st.data.anonymous || []).length}）` : '');
+  const head = (withEmail) => `<thead><tr>${withEmail ? '<th>邮箱</th><th>工作区</th><th>创建</th>' : '<th>工作区</th>'}<th class="num">服务数</th><th class="num">本月调用</th><th class="num">累计调用</th><th>配额</th><th>申请状态</th><th class="ops">操作</th></tr></thead>`;
+  acct.innerHTML = accts.length
+    ? tblWrap(`<table class="admin">${head(true)}<tbody>${accts.map((u, i) => userRow(u, i, 'acct')).join('')}</tbody></table>`)
+    : emptyBox('○', (st.data.users || []).length ? '没有匹配的注册账号' : '暂无注册账号', (st.data.users || []).length ? '尝试更换搜索关键词。' : '用户通过首页注册后会出现在这里。');
+  anon.innerHTML = anons.length
+    ? tblWrap(`<table class="admin">${head(false)}<tbody>${anons.map((u, i) => userRow(u, i, 'anon')).join('')}</tbody></table>`)
+    : emptyBox('○', (st.data.anonymous || []).length ? '没有匹配的匿名工作区' : '暂无未注册工作区', (st.data.anonymous || []).length ? '尝试更换搜索关键词。' : '浏览器匿名使用产生的工作区会出现在这里。');
+}
+function userRowData(kind, i) {
+  const u = (kind === 'acct' ? state.users.acctView : state.users.anonView)[Number(i)];
+  if (!u) { toast('该行数据已失效，请刷新', 'err'); return null; }
+  if (!u.ownerFull) { toast('该行缺少完整 ownerHash，无法操作', 'err'); return null; }
+  return u;
+}
+async function userQuotaAction(u) {
+  const v = await formModal({
+    title: '设置配额 — ' + (u.email || (u.owner + '…')),
+    desc: '写入该工作区的配额上限。月调用上限填 0 表示不限制。',
+    okText: '保存配额',
+    fields: [
+      { name: 'servers', label: 'Server 数量上限', type: 'number', required: true, min: 1, value: u.quota && u.quota.servers != null ? u.quota.servers : 5, validate: (x) => (Number.isInteger(x) && x >= 1) ? '' : '需为 >= 1 的整数' },
+      { name: 'callsPerMonth', label: '月调用上限（0 = 不限）', type: 'number', required: true, min: 0, value: u.quota && u.quota.callsPerMonth != null ? u.quota.callsPerMonth : 2000, validate: (x) => (Number.isInteger(x) && x >= 0) ? '' : '需为 >= 0 的整数' },
+      { name: 'note', label: '备注', type: 'textarea', placeholder: '调整原因（可选）' }
+    ]
+  });
+  if (!v) return;
+  const r = await req('/api/admin/quotas', { method: 'PUT', body: { ownerHash: u.ownerFull, servers: v.servers, callsPerMonth: v.callsPerMonth, note: v.note || '' } });
+  if (r.status === 200) { toast('配额已更新：' + (u.email || u.owner + '…')); await refreshUsers(); }
+  else if (r.status !== 401) toast(errMsg(r.data, '配额更新失败'), 'err');
+}
+async function userGrantAction(u) {
+  const v = await formModal({
+    title: '授予额度 — ' + (u.email || (u.owner + '…')),
+    desc: '将先写入该工作区配额，再把其扩容登记标记为 granted。',
+    okText: '授予并标记',
+    fields: [
+      { name: 'servers', label: 'Server 数量上限', type: 'number', required: true, min: 1, value: u.quota && u.quota.servers != null ? u.quota.servers : 5, validate: (x) => (Number.isInteger(x) && x >= 1) ? '' : '需为 >= 1 的整数' },
+      { name: 'callsPerMonth', label: '月调用上限（0 = 不限）', type: 'number', required: true, min: 0, value: u.quota && u.quota.callsPerMonth != null ? u.quota.callsPerMonth : 2000, validate: (x) => (Number.isInteger(x) && x >= 0) ? '' : '需为 >= 0 的整数' },
+      { name: 'note', label: '备注（记入登记与配额）', type: 'textarea', placeholder: '例如：2026-12 运营批准扩容' }
+    ]
+  });
+  if (!v) return;
+  const q = await req('/api/admin/quotas', { method: 'PUT', body: { ownerHash: u.ownerFull, servers: v.servers, callsPerMonth: v.callsPerMonth, note: v.note || '管理台授予' } });
+  if (q.status !== 200) { if (q.status !== 401) toast(errMsg(q.data, '配额写入失败，已中止授予'), 'err'); return; }
+  const it = await req('/api/admin/intents', { method: 'POST', body: { ownerHash: u.ownerFull, status: 'granted', note: v.note || '' } });
+  if (it.status === 200) { toast('已授予额度并标记登记'); await refreshUsers(); }
+  else if (it.status !== 401) toast(errMsg(it.data, '配额已写入，但登记状态更新失败'), 'err');
+}
+async function userDenyAction(u) {
+  const v = await formModal({
+    title: '拒绝登记 — ' + (u.email || (u.owner + '…')),
+    desc: '该工作区的扩容登记将被标记为 denied。',
+    okText: '确认拒绝',
+    fields: [{ name: 'note', label: '拒绝理由（可选）', type: 'textarea', placeholder: '例如：额度已接近上限，暂不扩容' }]
+  });
+  if (!v) return;
+  const r = await req('/api/admin/intents', { method: 'POST', body: { ownerHash: u.ownerFull, status: 'denied', note: v.note || '' } });
+  if (r.status === 200) { toast('已拒绝该登记'); await refreshUsers(); }
+  else if (r.status !== 401) toast(errMsg(r.data, '操作失败'), 'err');
+}
+async function userDeleteAction(u) {
+  const label = u.email || (u.owner + '…（匿名）');
+  const ok = await confirmModal({
+    title: '删除用户', danger: true, okText: '确认删除',
+    message: `此操作不可恢复：将删除该用户全部服务、配额覆盖与登记记录。确认删除「${label}」？`
+  });
+  if (!ok) return;
+  const r = await req('/api/admin/users/delete', { method: 'POST', body: { ownerHash: u.ownerFull } });
+  if (r.status === 200) {
+    const rm = (r.data && r.data.removed) || {};
+    const fmtR = (v) => typeof v === 'boolean' ? (v ? '1' : '0') : fmtNum(v);
+    const parts = [];
+    if (rm.services != null) parts.push('服务 ' + fmtNum(rm.services));
+    if (rm.accounts != null) parts.push('账号 ' + fmtNum(rm.accounts));
+    if (rm.quota != null) parts.push('配额覆盖 ' + fmtR(rm.quota));
+    if (rm.intent != null) parts.push('登记 ' + fmtR(rm.intent));
+    toast('已删除：' + label + (parts.length ? '（' + parts.join('，') + '）' : ''));
+    await refreshUsers();
+  } else if (r.status !== 401) toast(errMsg(r.data, '删除失败'), 'err');
+}
+async function onUserBoxClick(e) {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || btn.disabled) return;
+  const u = userRowData(btn.dataset.kind, btn.dataset.i);
+  if (!u) return;
+  const act = btn.dataset.act;
+  if (act === 'quota') return userQuotaAction(u);
+  if (act === 'grant') return userGrantAction(u);
+  if (act === 'deny') return userDenyAction(u);
+  if (act === 'deluser') return userDeleteAction(u);
+}
+$('userAcctBox').addEventListener('click', onUserBoxClick);
+$('userAnonBox').addEventListener('click', onUserBoxClick);
+$('userSearch').addEventListener('input', (e) => { state.users.q = e.target.value; renderUsers(); });
+
 /* ---------- 用户服务 ---------- */
 function svcStatus(s) {
   if (s.official) return '<span class="pill brand">官方</span>';
@@ -422,7 +747,7 @@ function svcStatus(s) {
 function renderServices() {
   const d = state.overview;
   const box = $('svcBox');
-  if (!d) { box.innerHTML = '<p class="state--loading hint">加载中…</p>'; return; }
+  if (!d) { box.innerHTML = loadingBox('服务数据加载中…'); return; }
   const all = d.services || [];
   const q = state.svc.q.trim().toLowerCase();
   let rows = all.map((s, i) => ({ s, i }));
@@ -436,12 +761,12 @@ function renderServices() {
   state.svc.view = rows;
   const arrow = (key) => state.svc.sortKey === key ? `<span class="arr">${state.svc.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
   $('svcCount').textContent = rows.length + ' / ' + all.length + ' 条';
-  if (!rows.length) { box.innerHTML = '<p class="hint">' + (all.length ? '没有匹配的服务。' : '暂无用户服务。') + '</p>'; return; }
-  box.innerHTML = `<table class="admin"><thead><tr>
+  if (!rows.length) { box.innerHTML = emptyBox('⬢', all.length ? '没有匹配的服务' : '暂无用户服务', all.length ? '尝试更换搜索关键词。' : '用户在首页生成 Server 后会出现在这里。'); return; }
+  box.innerHTML = tblWrap(`<table class="admin"><thead><tr>
     <th>名称</th><th>slug</th><th>分类</th><th>状态</th><th>工作区</th>
-    <th class="sortable" data-sort="monthCalls">本月调用 ${arrow('monthCalls')}</th>
-    <th class="sortable" data-sort="totalCalls">累计调用 ${arrow('totalCalls')}</th>
-    <th>创建</th><th>操作</th>
+    <th class="sortable num" data-sort="monthCalls">本月调用 ${arrow('monthCalls')}</th>
+    <th class="sortable num" data-sort="totalCalls">累计调用 ${arrow('totalCalls')}</th>
+    <th>创建</th><th class="ops">操作</th>
   </tr></thead><tbody>${rows.map(({ s, i }) => {
     const dis = !s.ownerFull ? ' disabled title="缺少完整 ownerHash（ownerFull），无法执行配额操作"' : '';
     const disId = !s.id ? ' disabled title="缺少服务 id，无法执行该操作"' : '';
@@ -449,15 +774,15 @@ function renderServices() {
       <td>${esc(s.name)}</td><td class="mono">${esc(s.slug)}</td>
       <td>${esc(s.category)}</td><td>${svcStatus(s)}</td>
       <td class="mono">${esc(s.owner)}…</td>
-      <td>${esc(fmtNum(s.monthCalls))}</td><td>${esc(fmtNum(s.totalCalls))}</td>
+      <td class="num">${esc(fmtNum(s.monthCalls))}</td><td class="num">${esc(fmtNum(s.totalCalls))}</td>
       <td>${esc(s.createdAt)}</td>
-      <td><div class="rowbtns">
+      <td class="ops"><div class="rowbtns">
         <button class="btn btn--sm btn--quiet" data-act="quota" data-i="${i}"${dis}>配额</button>
         <button class="btn btn--sm btn--quiet" data-act="unpublish" data-i="${i}"${!s.published ? ' disabled' : disId}>取消发布</button>
         <button class="btn btn--sm btn--danger" data-act="delete" data-i="${i}"${s.official ? ' disabled title="官方示例不可删除"' : disId}>删除</button>
       </div></td>
     </tr>`;
-  }).join('')}</tbody></table>`;
+  }).join('')}</tbody></table>`);
 }
 /* 行操作按钮的禁用策略：配额依赖 ownerFull；取消发布/删除依赖行 id（18 位 hex） */
 $('svcBox').addEventListener('click', async (e) => {
@@ -522,25 +847,26 @@ function intentPill(st) {
 function renderIntents() {
   const d = state.overview;
   const box = $('intentBox');
-  if (!d) { box.innerHTML = '<p class="hint">加载中…</p>'; return; }
+  if (!d) { box.innerHTML = loadingBox('登记数据加载中…'); return; }
   const rows = d.intents || [];
   state.intentView = rows;
-  if (!rows.length) { box.innerHTML = '<p class="hint">暂无登记。用户点击「额度不够？申请更多」后会出现在这里。</p>'; return; }
-  box.innerHTML = `<table class="admin"><thead><tr>
-    <th>工作区</th><th>次数</th><th>渠道</th><th>最近登记</th><th>状态</th><th>备注</th><th>操作</th>
+  if (!rows.length) { box.innerHTML = emptyBox('↗', '暂无扩容登记', '用户点击「额度不够？申请更多」后会出现在这里。'); return; }
+  box.innerHTML = tblWrap(`<table class="admin"><thead><tr>
+    <th>工作区</th><th>申请人</th><th class="num">次数</th><th>渠道</th><th>最近登记</th><th>状态</th><th>备注</th><th class="ops">操作</th>
   </tr></thead><tbody>${rows.map((r, i) => {
     const dis = !r.ownerFull ? ' disabled title="缺少完整 ownerHash（ownerFull），无法操作"' : '';
+    const applicant = r.email ? esc(r.email) : '<span class="pill dim">匿名</span>';
     return `<tr>
-      <td class="mono">${esc(r.owner)}…</td><td>${esc(fmtNum(r.count))}</td>
+      <td class="mono">${esc(r.owner)}…</td><td>${applicant}</td><td class="num">${esc(fmtNum(r.count))}</td>
       <td>${esc(r.src)}</td><td>${esc(fmtTime(r.lastAt))}</td>
       <td>${intentPill(r.status)}</td>
       <td class="mono" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.note)}">${esc(r.note || '—')}</td>
-      <td><div class="rowbtns">
+      <td class="ops"><div class="rowbtns">
         <button class="btn btn--sm btn--quiet" data-act="grant" data-i="${i}"${dis}>授予额度</button>
         <button class="btn btn--sm btn--danger" data-act="deny" data-i="${i}"${dis}>拒绝</button>
       </div></td>
     </tr>`;
-  }).join('')}</tbody></table>`;
+  }).join('')}</tbody></table>`);
 }
 $('intentBox').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
@@ -592,11 +918,11 @@ async function loadEvents(reset) {
   if (state.ev.loading) return;
   if (reset) { state.ev.limit = 50; state.ev.events = []; state.ev.truncated = false; }
   state.ev.loading = true;
-  if (!state.ev.events.length) $('evBox').innerHTML = '<p class="hint">加载中…</p>';
+  if (!state.ev.events.length) $('evBox').innerHTML = loadingBox('事件加载中…');
   const qs = state.ev.type ? '&type=' + encodeURIComponent(state.ev.type) : '';
   const r = await req('/api/admin/events?limit=' + state.ev.limit + qs);
   state.ev.loading = false;
-  if (r.status !== 200) { if (r.status !== 401) { $('evBox').innerHTML = '<p class="hint">事件加载失败。</p>'; $('evMoreWrap').innerHTML = ''; } return; }
+  if (r.status !== 200) { if (r.status !== 401) { $('evBox').innerHTML = emptyBox('!', '事件加载失败', '请点击「重新加载」重试。', { tone: 'err' }); $('evMoreWrap').innerHTML = ''; } return; }
   state.ev.events = r.data.events || [];
   state.ev.truncated = state.ev.events.length >= state.ev.limit;
   state.ev.loaded = true;
@@ -605,8 +931,8 @@ async function loadEvents(reset) {
 function renderEvents() {
   const list = state.ev.events;
   $('evCount').textContent = '已加载 ' + list.length + ' 条' + (state.ev.truncated ? '（可能还有更多）' : '');
-  if (!list.length) { $('evBox').innerHTML = '<p class="hint">暂无事件。</p>'; $('evMoreWrap').innerHTML = ''; return; }
-  $('evBox').innerHTML = `<table class="admin"><thead><tr><th>时间</th><th>类型</th><th>工作区</th><th>渠道</th><th>详情</th></tr></thead><tbody>${
+  if (!list.length) { $('evBox').innerHTML = emptyBox('≋', '暂无事件', state.ev.type ? '当前类型没有匹配的事件，可切换为「全部类型」。' : '平台产生埋点事件后会出现在这里。'); $('evMoreWrap').innerHTML = ''; return; }
+  $('evBox').innerHTML = tblWrap(`<table class="admin"><thead><tr><th>时间</th><th>类型</th><th>工作区</th><th>渠道</th><th>详情</th></tr></thead><tbody>${
     list.map((ev) => {
       let meta = '';
       try { meta = ev.meta == null ? '' : JSON.stringify(ev.meta); } catch (e) { meta = String(ev.meta); }
@@ -618,7 +944,7 @@ function renderEvents() {
         <td>${esc(ev.src || '—')}</td>
         <td class="meta-cell">${esc(meta || '—')}</td>
       </tr>`;
-    }).join('')}</tbody></table>`;
+    }).join('')}</tbody></table>`);
   $('evMoreWrap').innerHTML = state.ev.truncated && state.ev.limit < 500
     ? '<button class="btn btn--sm btn--quiet" id="evMore" type="button">加载更多（每次翻倍，上限 500）</button>'
     : (state.ev.limit >= 500 && state.ev.truncated ? '<p class="hint">已达 500 条上限，可切换类型缩小范围。</p>' : '');
@@ -699,6 +1025,12 @@ $('btnLogout').addEventListener('click', async () => {
 
 $('btnRefresh').addEventListener('click', async () => {
   if (state.tab === 'events') { loadEvents(true); renderTrend(); return; }
+  if (state.tab === 'users') {
+    const ok = await loadUsers();
+    if (!ok) return toast('刷新失败', 'err');
+    renderUsers(); renderTrend();
+    toast('已刷新'); return;
+  }
   const ok = await loadOverview();
   if (!ok) return toast('刷新失败', 'err');
   renderOverview(); renderTrend();

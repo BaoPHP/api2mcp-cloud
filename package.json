@@ -21,6 +21,7 @@
     "test:cli-registry": "node test/cli-registry.js",
     "test:cli-quota": "node test/cli-quota.js",
     "test:cli-secrets": "node test/cli-secrets.js",
+    "test:cli-verification": "node test/cli-verification.js",
     "test:cli": "node test/cli-store.js && node test/cli-registry.js && node test/cli-quota.js && node test/cli-secrets.js"
   },
   "license": "MIT",

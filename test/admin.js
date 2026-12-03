@@ -247,6 +247,92 @@ async function waitHealth() {
     const rr = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: srow.ownerFull, servers: 5 } });
     check('overview ownerFull 可直接 PUT quotas', rr.status === 200 && rr.data.quota.servers === 5);
 
+    // ---- 5.5 用户管理：GET /api/admin/users + POST /api/admin/users/delete ----
+    // 未登录 401
+    r = await request('/api/admin/users');
+    check('未登录 GET users 401', r.status === 401);
+    r = await request('/api/admin/users/delete', { method: 'POST', body: { ownerHash: ohOf('x') } });
+    check('未登录 POST users/delete 401', r.status === 401);
+
+    // 造数：u1 匿名工作区（服务+发布+真实调用+配额+登记），随后注册认领
+    const U1K = { 'X-Owner-Key': 'u1-owner' };
+    const specU = { openapi: '3.0.0', info: { title: 'U1', version: '1' }, paths: {
+      '/todos/1': { get: { operationId: 'getTodo', responses: { 200: { description: 'ok' } } } }
+    } };
+    r = await request('/api/generate', { method: 'POST', headers: U1K, body: { spec: specU, name: 'u1-svc', slug: 'u1-svc', baseUrl: 'https://jsonplaceholder.typicode.com' } });
+    check('u1 生成服务 201', r.status === 201, JSON.stringify(r.data).slice(0, 120));
+    const u1Id = r.data.service.id; const u1Tool = r.data.tools[0].name;
+    r = await request('/api/services/' + u1Id + '/publish', { method: 'POST', headers: U1K, body: { published: true, category: 'data' } });
+    check('u1 发布 200', r.status === 200);
+    await request('/api/services/' + u1Id + '/test', { method: 'POST', headers: U1K, body: { name: u1Tool, arguments: {} } });
+    r = await request('/api/admin/quotas', { method: 'PUT', headers: AH, body: { ownerHash: ohOf('u1-owner'), servers: 7, note: 'u1-vip' } });
+    check('u1 配额覆盖 200', r.status === 200);
+    await request('/api/events', { method: 'POST', headers: U1K, body: { type: 'upgrade_intent', src: 'github' } });
+    r = await request('/api/auth/register', { method: 'POST', headers: U1K, body: { email: 'u1@ops.test', password: 'pass-u1-123' } });
+    check('u1 注册认领工作区 201', r.status === 201 && r.data.account, JSON.stringify(r.data).slice(0, 120));
+    const u1Session = r.data.sessionToken; // 删除后此 token 必须级联失效
+    r = await request('/api/services', { headers: { 'X-Session-Token': u1Session } });
+    check('u1 会话删除前可见工作区', r.status === 200 && (r.data.services || []).some(x => x.id === u1Id), JSON.stringify(r.data).slice(0, 120));
+    // 第二个账号（更晚注册），验证 users 按 createdAt 倒序
+    await sleep(20); // 确保两条账号 createdAt 毫秒不同，倒序断言稳定
+    r = await request('/api/auth/register', { method: 'POST', headers: { 'X-Owner-Key': 'u2-owner' }, body: { email: 'u2@ops.test', password: 'pass-u2-123' } });
+    check('u2 注册 201', r.status === 201);
+
+    r = await request('/api/admin/users', { headers: AH });
+    check('GET users 200 结构完整', r.status === 200 && Array.isArray(r.data.users) && Array.isArray(r.data.anonymous) && r.data.totals, JSON.stringify(r.data).slice(0, 150));
+    const u1row = (r.data.users || []).find(x => x.email === 'u1@ops.test');
+    check('u1 出现在 users 且 ownerFull 正确', !!u1row && u1row.ownerFull === ohOf('u1-owner') && u1row.owner === ohOf('u1-owner').slice(0, 8));
+    check('u1 聚合 services=1 published=1', u1row && u1row.services === 1 && u1row.published === 1, JSON.stringify(u1row));
+    check('u1 调用计数 monthCalls=1 totalCalls=1', u1row && u1row.monthCalls === 1 && u1row.totalCalls === 1, JSON.stringify(u1row));
+    check('u1 quota 关联（servers=7 note=u1-vip）', u1row && u1row.quota && u1row.quota.servers === 7 && u1row.quota.note === 'u1-vip');
+    check('u1 intent 关联（new count=1 src=github）', u1row && u1row.intent && u1row.intent.status === 'new' && u1row.intent.count === 1 && u1row.intent.src === 'github', JSON.stringify(u1row && u1row.intent));
+    check('u2 无 quota/intent 时为 null', (r.data.users.find(x => x.email === 'u2@ops.test') || {}).quota === null);
+    const u2row = (r.data.users.find(x => x.email === 'u2@ops.test') || {});
+    check('u2 intent 为 null', u2row.intent === null);
+    check('users 按 createdAt 倒序（u2 在前）', r.data.users[0] && r.data.users[0].email === 'u2@ops.test', JSON.stringify((r.data.users || []).map(x => x.email)));
+    check('users 行含 accountId/createdAt', r.data.users.every(x => typeof x.accountId === 'string' && typeof x.createdAt === 'string'));
+    // anonymous：d-owner（3 服务）与 ops-owner（1 服务）均无账号；u1 已认领不在 anonymous
+    const drow = (r.data.anonymous || []).find(x => x.ownerFull === ohOf('d-owner'));
+    check('d-owner 出现在 anonymous 且 services=3', !!drow && drow.services === 3, JSON.stringify(drow));
+    check('u1 不在 anonymous', !(r.data.anonymous || []).some(x => x.ownerFull === ohOf('u1-owner')));
+    check('官方示例不在 anonymous', !(r.data.anonymous || []).some(x => x.ownerFull === crypto.createHash('sha256').update('__api2mcp_official__').digest('hex')));
+    check('anonymous 按 services 倒序', (r.data.anonymous || []).every((x, i, arr) => i === 0 || arr[i - 1].services >= x.services));
+    check('totals 字段齐全', r.data.totals && r.data.totals.accounts === 2 && typeof r.data.totals.anonymousWorkspaces === 'number' && typeof r.data.totals.totalServices === 'number' && typeof r.data.totals.totalMonthCalls === 'number', JSON.stringify(r.data.totals));
+    const usersText = JSON.stringify(r.data);
+    check('users 响应不含 passwordHash', usersText.indexOf('passwordHash') === -1);
+    check('users 响应不含 apiKeyHash', usersText.indexOf('apiKeyHash') === -1);
+    check('users 响应不含 ac_ 密钥', usersText.indexOf('ac_') === -1);
+
+    // overview intents 行新增 email 字段
+    r = await request('/api/admin/overview', { headers: AH });
+    const u1IntentRow = (r.data.intents || []).find(x => x.ownerFull === ohOf('u1-owner'));
+    check('overview intent 行含认领账号 email', u1IntentRow && u1IntentRow.email === 'u1@ops.test', JSON.stringify(u1IntentRow));
+    const iIntentRow = (r.data.intents || []).find(x => x.ownerFull === ohOf('i-owner'));
+    check('overview intent 行匿名 owner email=null', iIntentRow && iIntentRow.email === null, JSON.stringify(iIntentRow));
+
+    // 删除：非法/官方 ownerHash 400
+    r = await request('/api/admin/users/delete', { method: 'POST', headers: AH, body: { ownerHash: 'zzz' } });
+    check('users/delete 非法 ownerHash 400', r.status === 400);
+    r = await request('/api/admin/users/delete', { method: 'POST', headers: AH, body: { ownerHash: crypto.createHash('sha256').update('__api2mcp_official__').digest('hex') } });
+    check('users/delete 官方 ownerHash 400', r.status === 400 && r.data.error === '不能删除官方示例', JSON.stringify(r.data));
+
+    // 级联删除 u1
+    r = await request('/api/admin/users/delete', { method: 'POST', headers: AH, body: { ownerHash: ohOf('u1-owner') } });
+    check('users/delete 200 removed 计数正确', r.status === 200 && r.data.ok === true && r.data.removed.services === 1 && r.data.removed.accounts === 1 && r.data.removed.quota === true && r.data.removed.intent === true, JSON.stringify(r.data));
+    r = await request('/api/services/' + u1Id, { headers: U1K });
+    check('删除后服务 404', r.status === 404);
+    r = await request('/api/services', { headers: U1K });
+    check('删除后配额恢复默认 3', r.status === 200 && r.data.quota.servers === 3 && r.data.quota.perOwner === false, JSON.stringify(r.data.quota));
+    r = await request('/api/admin/overview', { headers: AH });
+    check('删除后 intent 消失', !(r.data.intents || []).some(x => x.ownerFull === ohOf('u1-owner')));
+    r = await request('/api/auth/login', { method: 'POST', body: { email: 'u1@ops.test', password: 'pass-u1-123' } });
+    check('删除后账号无法登录 401', r.status === 401);
+    r = await request('/api/services', { headers: { 'X-Session-Token': u1Session } });
+    check('删除后旧 session 失效（无 ownerHash 映射 400）', r.status === 400, 'status=' + r.status + ' ' + JSON.stringify(r.data).slice(0, 120));
+    r = await request('/api/admin/users', { headers: AH });
+    check('删除后 users/anonymous 均无 u1', !(r.data.users || []).some(x => x.ownerFull === ohOf('u1-owner')) && !(r.data.anonymous || []).some(x => x.ownerFull === ohOf('u1-owner')));
+    check('删除后 totals.accounts=1', r.data.totals.accounts === 1);
+
     // ---- 6. 修改口令（放最后，会使会话失效）----
     r = await request('/api/admin/password', { method: 'POST', headers: AH, body: { oldPassword: 'wrong-old-pass', newPassword: 'brand-new-pass-999' } });
     check('改口令旧口令错 401', r.status === 401);

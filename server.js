@@ -295,6 +295,23 @@ async function apiAdminSetQuota(req, res) {
   return json(res, 200, { ok: true, quota });
 }
 
+// GET /api/admin/users — 用户统一视图：注册账号（users）+ 匿名工作区（anonymous）。
+// 只读聚合，绝不返回 passwordHash / apiKeyHash / 任何 ac_ 值。
+async function apiAdminUsers(req, res) {
+  if (!requireAdmin(req, res)) return;
+  return json(res, 200, admin.buildUsers());
+}
+
+// POST /api/admin/users/delete — 级联删除某 owner 全部数据（危险操作）：
+// services（级联 stats/specs）+ accounts + 配额覆盖 + 扩容登记。官方示例不可删。
+async function apiAdminUsersDelete(req, res) {
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req).catch(() => ({}));
+  const result = admin.deleteWorkspace(body && body.ownerHash);
+  if (result.error) return json(res, 400, { error: result.error });
+  return json(res, 200, result);
+}
+
 // POST /api/admin/intents — 流转扩容登记状态（new|granted|denied）。
 async function apiAdminIntent(req, res) {
   if (!requireAdmin(req, res)) return;
@@ -1180,6 +1197,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/admin/login' && req.method === 'POST') return await apiAdminLogin(req, res);
     if (p === '/api/admin/logout' && req.method === 'POST') return await apiAdminLogout(req, res);
     if (p === '/api/admin/overview' && req.method === 'GET') return await apiAdminOverview(req, res);
+    if (p === '/api/admin/users' && req.method === 'GET') return await apiAdminUsers(req, res);
+    if (p === '/api/admin/users/delete' && req.method === 'POST') return await apiAdminUsersDelete(req, res);
     if (p === '/api/admin/quotas' && req.method === 'PUT') return await apiAdminSetQuota(req, res);
     if (p === '/api/admin/intents' && req.method === 'POST') return await apiAdminIntent(req, res);
     if (p === '/api/admin/events' && req.method === 'GET') return await apiAdminEvents(req, res);
