@@ -148,6 +148,14 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
 .auth-box .brand { border: 0; padding: 0 0 var(--sp-4); justify-content: center; }
 .auth-box input { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: var(--fs-body); margin-bottom: var(--sp-3); }
 
+/* ---------- 交互打磨：KPI 可跳转 / 按钮 busy / 计数徽章 ---------- */
+.kpi[data-nav] { cursor: pointer; }
+.kpi[data-nav]:hover { border-color: var(--brand); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.kpi[data-nav]:active { transform: translateY(0); box-shadow: none; }
+.btn.is-busy { pointer-events: none; opacity: .55; }
+#btnRefresh.is-busy::before { content: "◌"; display: inline-block; margin-right: 4px; animation: spin .8s linear infinite; }
+.admin-card h2 .pill { margin-left: var(--sp-2); vertical-align: 2px; font-weight: var(--fw-500); }
+
 /* ---------- 响应式：<760px 侧边栏折叠为顶部横向标签 ---------- */
 @media (max-width: 760px) {
   .shell { flex-direction: column; }
@@ -200,7 +208,7 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
   <div class="main">
     <header class="topbar">
       <div class="topbar-inner">
-        <h1 id="pageTitle">总览</h1>
+        <h1 id="pageTitle">总览<span class="pill dim" id="pageSummary" style="margin-left:10px;font-weight:var(--fw-500)" hidden></span></h1>
         <div class="topbar-right">
           <span class="pill ok">运维会话</span>
           <button class="btn btn--sm btn--quiet" id="btnRefresh" type="button">刷新</button>
@@ -234,13 +242,13 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
         <div class="kpi-row" id="userKpiGrid"></div>
       </div>
       <div class="admin-card">
-        <h2>注册账号</h2>
+        <h2>注册账号<span class="pill dim" id="acctBadge" hidden>0</span></h2>
         <div class="toolbar">
           <div class="search-wrap"><input type="text" id="userSearch" placeholder="搜索邮箱 / owner 前缀"></div>
           <span class="count" id="userCount"></span>
         </div>
         <div id="userAcctBox"></div>
-        <h2 style="margin-top:var(--sp-5)">未注册工作区<span class="sub">浏览器匿名使用、未注册账号的工作区</span></h2>
+        <h2 style="margin-top:var(--sp-5)">未注册工作区<span class="sub">浏览器匿名使用、未注册账号的工作区</span><span class="pill dim" id="anonBadge" hidden>0</span></h2>
         <div id="userAnonBox"></div>
       </div>
     </section>
@@ -271,6 +279,11 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
       <div class="admin-card">
         <h2>事件流</h2>
         <div class="toolbar">
+          <select id="evRange">
+            <option value="all">全部时间</option>
+            <option value="24h">最近 24 小时</option>
+            <option value="7d">最近 7 天</option>
+          </select>
           <select id="evType">
             <option value="">全部类型</option>
             <option value="generate_success">generate_success</option>
@@ -298,7 +311,7 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
         <div class="err-box" id="pwErr" hidden></div>
         <div class="pw-form">
           <div class="field"><label for="pwOld">旧口令</label><input type="password" id="pwOld" autocomplete="current-password"></div>
-          <div class="field"><label for="pwNew">新口令</label><input type="password" id="pwNew" autocomplete="new-password" placeholder="8-200 字符"></div>
+          <div class="field"><label for="pwNew">新口令</label><input type="password" id="pwNew" autocomplete="new-password" placeholder="8-200 字符"><div class="hint" id="pwStrength" style="margin-top:-4px" hidden></div></div>
           <div class="field"><label for="pwNew2">确认新口令</label><input type="password" id="pwNew2" autocomplete="new-password"></div>
           <button class="btn btn--primary" id="btnPw" type="button">修改口令</button>
         </div>
@@ -325,15 +338,17 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'
 const fmtNum = (n) => (typeof n === 'number' && isFinite(n)) ? n.toLocaleString('zh-CN') : (n == null ? '—' : String(n));
 const fmtTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString('zh-CN', { hour12: false }); };
 
+const ADMIN_TABS = ['overview', 'users', 'services', 'intents', 'events', 'settings'];
 const state = {
   token: sessionStorage.getItem('a2m_admin_token') || '',
   configured: false,
-  tab: 'overview',
+  // tab 状态持久化：恢复上次所在 tab（非法值回退 overview）
+  tab: ADMIN_TABS.indexOf(sessionStorage.getItem('a2m_admin_tab')) >= 0 ? sessionStorage.getItem('a2m_admin_tab') : 'overview',
   overview: null,
   svc: { q: '', sortKey: 'monthCalls', sortDir: 'desc', view: [] },
-  users: { q: '', data: null, loaded: false, loading: false, failed: false, acctView: [], anonView: [] },
+  users: { q: '', sortKey: 'services', sortDir: 'desc', data: null, loaded: false, loading: false, failed: false, acctView: [], anonView: [] },
   intentView: [],
-  ev: { type: '', limit: 50, events: [], truncated: false, loaded: false, loading: false }
+  ev: { type: '', range: 'all', limit: 50, events: [], truncated: false, loaded: false, loading: false }
 };
 
 /* ---------- fetch 封装（历史教训：body 必须统一 JSON.stringify） ---------- */
@@ -350,6 +365,16 @@ async function req(path, opts = {}) {
   return { status: r.status, data: d };
 }
 const errMsg = (d, fb) => (d && typeof d.error === 'string' && d.error) ? d.error : fb;
+
+/* ---------- 防重复提交：按钮 busy 包装（禁用 → 执行 → 恢复） ---------- */
+async function withBusy(btn, fn) {
+  if (!btn) return fn();
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.classList.add('is-busy');
+  try { return await fn(); }
+  finally { btn.disabled = false; btn.classList.remove('is-busy'); }
+}
 
 /* ---------- toast ---------- */
 let toastTimer = 0;
@@ -390,7 +415,12 @@ function confirmModal(opts) {
         <button class="btn ${opts.danger ? 'btn--danger' : 'btn--primary'}" id="mOk" type="button">${esc(opts.okText || '确认')}</button>
       </div>`;
     $('mCancel').addEventListener('click', () => closeModal(false));
-    $('mOk').addEventListener('click', () => closeModal(true));
+    $('mOk').addEventListener('click', () => {
+      // 提交瞬间先禁用双按钮，杜绝同一 tick 内的重复点击（随后 modal 关闭、请求由调用方异步执行）
+      $('mOk').disabled = true;
+      $('mCancel').disabled = true;
+      closeModal(true);
+    });
     $('mCancel').focus();
   });
 }
@@ -431,7 +461,12 @@ function formModal(opts) {
         if (msg) { e.textContent = msg; e.hidden = false; bad = true; }
         else if (!(typeof v === 'number' && isNaN(v))) values[f.name] = v;
       });
-      if (!bad) closeModal(values);
+      if (!bad) {
+        // 提交瞬间先禁用双按钮，杜绝同一 tick 内的重复点击（随后 modal 关闭、请求由调用方异步执行）
+        $('mOk').disabled = true;
+        $('mCancel').disabled = true;
+        closeModal(values);
+      }
     });
     const first = $('mf0');
     (first || $('mCancel')).focus();
@@ -483,9 +518,13 @@ function showApp() {
 const TAB_TITLES = { overview: '总览', users: '用户管理', services: '用户服务', intents: '扩容登记', events: '事件流', settings: '设置' };
 function switchTab(tab) {
   state.tab = tab;
+  try { sessionStorage.setItem('a2m_admin_tab', tab); } catch (e) {}
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   const pt = $('pageTitle'); if (pt) pt.textContent = TAB_TITLES[tab] || 'api2mcp';
+  // 顶栏摘要：进入新 tab 时先清空，由对应 render 填充数据条数
+  const ps = $('pageSummary');
+  if (ps) { ps.textContent = ''; ps.hidden = true; }
   // 重触发淡入动画
   const panel = document.querySelector('.tab-panel:not([hidden])');
   if (panel) { panel.style.animation = 'none'; void panel.offsetWidth; panel.style.animation = ''; }
@@ -525,12 +564,26 @@ function renderOverview() {
     ]]
   ];
   $('kpiGrid').innerHTML = groups.map(([g, items]) =>
-    `<div class="kpi-group"><div class="kpi-group__title">${esc(g)}</div><div class="kpi-row">${items.map(([l, v, tone]) =>
-      `<div class="kpi${tone ? ' kpi--' + tone : ''}"><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`).join('')}</div></div>`).join('');
+    `<div class="kpi-group"><div class="kpi-group__title">${esc(g)}</div><div class="kpi-row">${items.map(([l, v, tone]) => {
+      // KPI 卡可点击跳转：事件/登记/服务类指标直接切到对应 tab
+      const nav = KPI_NAV[l];
+      const tip = nav === 'services' ? '查看用户服务' : nav === 'intents' ? '查看扩容登记' : '查看事件流';
+      return `<div class="kpi${tone ? ' kpi--' + tone : ''}"${nav ? ` data-nav="${nav}" title="${tip}"` : ''}><div class="num">${esc(fmtNum(v))}</div><div class="lbl">${esc(l)}</div></div>`;
+    }).join('')}</div></div>`).join('');
   $('genAt').textContent = '数据生成时间：' + fmtTime(d.generatedAt);
   renderIntents(); // 扩容登记标签复用同一数据
   renderServices();
 }
+/* KPI 标签 → 目标 tab 映射（覆盖即拥有 data-nav 与 pointer 样式） */
+const KPI_NAV = {
+  服务总数: 'services', 已发布: 'services',
+  登记工作区: 'intents', 扩容登记: 'intents', 待处理: 'intents', 已授予: 'intents', 已拒绝: 'intents',
+  生成成功: 'events', 生成失败: 'events', 配额触顶: 'events', 市场发布: 'events', 市场安装: 'events'
+};
+$('kpiGrid').addEventListener('click', (e) => {
+  const k = e.target.closest('.kpi[data-nav]');
+  if (k) switchTab(k.dataset.nav);
+});
 
 /* ---------- 近 7 天趋势（events 按日聚合，纯 div 柱状） ---------- */
 async function renderTrend() {
@@ -561,7 +614,7 @@ async function renderTrend() {
   } catch (e) { /* 网络失败时下方给空态 */ }
   let max = 0;
   types.forEach((tp) => keys.forEach((k) => { if (counts[tp][k] > max) max = counts[tp][k]; }));
-  if (!max) { box.innerHTML = '<p class="hint">近 7 天暂无相关事件。</p>'; return; }
+  if (!max) { box.innerHTML = '<p class="hint">近 7 天暂无相关事件。<br><span class="hint--aux">事件由用户生成成功、配额触顶与扩容登记等平台埋点自动产生。</span></p>'; return; }
   box.innerHTML = '<div class="trend">' + keys.map((k) => {
     const total = counts.generate_success[k] + counts.quota_exceeded[k] + counts.upgrade_intent[k];
     return `<div class="trend-col" title="${labels[k]}：成功 ${counts.generate_success[k]} / 触顶 ${counts.quota_exceeded[k]} / 登记 ${counts.upgrade_intent[k]}">
@@ -644,14 +697,26 @@ function renderUsers() {
   const match = (u) => !q || String(u.email || '').toLowerCase().includes(q) || String(u.owner || '').toLowerCase().startsWith(q) || String(u.owner || '').toLowerCase().includes(q);
   const accts = (st.data.users || []).filter(match);
   const anons = (st.data.anonymous || []).filter(match);
-  st.acctView = accts; st.anonView = anons;
+  // 点击表头排序：按 服务数/本月调用/累计调用 数值排序（注册与匿名两表共用同一排序状态）
+  const sortU = (arr) => arr.slice().sort((a, b) =>
+    ((Number(a[st.sortKey]) || 0) - (Number(b[st.sortKey]) || 0)) * (st.sortDir === 'asc' ? 1 : -1));
+  const acctsView = sortU(accts);
+  const anonsView = sortU(anons);
+  st.acctView = acctsView; st.anonView = anonsView;
   $('userCount').textContent = `注册 ${accts.length} / 匿名 ${anons.length}` + (q ? `（共 ${(st.data.users || []).length} + ${(st.data.anonymous || []).length}）` : '');
-  const head = (withEmail) => `<thead><tr>${withEmail ? '<th>邮箱</th><th>工作区</th><th>创建</th>' : '<th>工作区</th>'}<th class="num">服务数</th><th class="num">本月调用</th><th class="num">累计调用</th><th>配额</th><th>申请状态</th><th class="ops">操作</th></tr></thead>`;
-  acct.innerHTML = accts.length
-    ? tblWrap(`<table class="admin">${head(true)}<tbody>${accts.map((u, i) => userRow(u, i, 'acct')).join('')}</tbody></table>`)
+  // 表头计数徽章 + 顶栏摘要（复用 count 语义）
+  const acctBadge = $('acctBadge'), anonBadge = $('anonBadge');
+  if (acctBadge) { acctBadge.textContent = String(accts.length); acctBadge.hidden = false; }
+  if (anonBadge) { anonBadge.textContent = String(anons.length); anonBadge.hidden = false; }
+  const ps = $('pageSummary');
+  if (ps && state.tab === 'users') { ps.textContent = `注册 ${accts.length} / 匿名 ${anons.length}`; ps.hidden = false; }
+  const uarrow = (key) => st.sortKey === key ? `<span class="arr">${st.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
+  const head = (withEmail) => `<thead><tr>${withEmail ? '<th>邮箱</th><th>工作区</th><th>创建</th>' : '<th>工作区</th>'}<th class="sortable num" data-sort="services">服务数 ${uarrow('services')}</th><th class="sortable num" data-sort="monthCalls">本月调用 ${uarrow('monthCalls')}</th><th class="sortable num" data-sort="totalCalls">累计调用 ${uarrow('totalCalls')}</th><th>配额</th><th>申请状态</th><th class="ops">操作</th></tr></thead>`;
+  acct.innerHTML = acctsView.length
+    ? tblWrap(`<table class="admin">${head(true)}<tbody>${acctsView.map((u, i) => userRow(u, i, 'acct')).join('')}</tbody></table>`)
     : emptyBox('○', (st.data.users || []).length ? '没有匹配的注册账号' : '暂无注册账号', (st.data.users || []).length ? '尝试更换搜索关键词。' : '用户通过首页注册后会出现在这里。');
-  anon.innerHTML = anons.length
-    ? tblWrap(`<table class="admin">${head(false)}<tbody>${anons.map((u, i) => userRow(u, i, 'anon')).join('')}</tbody></table>`)
+  anon.innerHTML = anonsView.length
+    ? tblWrap(`<table class="admin">${head(false)}<tbody>${anonsView.map((u, i) => userRow(u, i, 'anon')).join('')}</tbody></table>`)
     : emptyBox('○', (st.data.anonymous || []).length ? '没有匹配的匿名工作区' : '暂无未注册工作区', (st.data.anonymous || []).length ? '尝试更换搜索关键词。' : '浏览器匿名使用产生的工作区会出现在这里。');
 }
 function userRowData(kind, i) {
@@ -727,15 +792,23 @@ async function userDeleteAction(u) {
   } else if (r.status !== 401) toast(errMsg(r.data, '删除失败'), 'err');
 }
 async function onUserBoxClick(e) {
+  // 表头排序（与 services tab 同款 data-sort 模式）
+  const th = e.target.closest('th[data-sort]');
+  if (th) {
+    const key = th.dataset.sort;
+    if (state.users.sortKey === key) state.users.sortDir = state.users.sortDir === 'desc' ? 'asc' : 'desc';
+    else { state.users.sortKey = key; state.users.sortDir = 'desc'; }
+    return renderUsers();
+  }
   const btn = e.target.closest('button[data-act]');
   if (!btn || btn.disabled) return;
   const u = userRowData(btn.dataset.kind, btn.dataset.i);
   if (!u) return;
   const act = btn.dataset.act;
-  if (act === 'quota') return userQuotaAction(u);
-  if (act === 'grant') return userGrantAction(u);
-  if (act === 'deny') return userDenyAction(u);
-  if (act === 'deluser') return userDeleteAction(u);
+  if (act === 'quota') return withBusy(btn, () => userQuotaAction(u));
+  if (act === 'grant') return withBusy(btn, () => userGrantAction(u));
+  if (act === 'deny') return withBusy(btn, () => userDenyAction(u));
+  if (act === 'deluser') return withBusy(btn, () => userDeleteAction(u));
 }
 $('userAcctBox').addEventListener('click', onUserBoxClick);
 $('userAnonBox').addEventListener('click', onUserBoxClick);
@@ -763,6 +836,8 @@ function renderServices() {
   state.svc.view = rows;
   const arrow = (key) => state.svc.sortKey === key ? `<span class="arr">${state.svc.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
   $('svcCount').textContent = rows.length + ' / ' + all.length + ' 条';
+  const ps = $('pageSummary');
+  if (ps && state.tab === 'services') { ps.textContent = rows.length + ' / ' + all.length + ' 条'; ps.hidden = false; }
   if (!rows.length) { box.innerHTML = emptyBox('⬢', all.length ? '没有匹配的服务' : '暂无用户服务', all.length ? '尝试更换搜索关键词。' : '用户在首页生成 Server 后会出现在这里。'); return; }
   box.innerHTML = tblWrap(`<table class="admin"><thead><tr>
     <th>名称</th><th>slug</th><th>分类</th><th>状态</th><th>工作区</th>
@@ -786,7 +861,7 @@ function renderServices() {
     </tr>`;
   }).join('')}</tbody></table>`);
 }
-/* 行操作按钮的禁用策略：配额依赖 ownerFull；取消发布/删除依赖行 id（18 位 hex） */
+/* 行操作按钮的禁用策略：配额依赖 ownerFull；取消发布/删除依赖行 id（18 位 hex）。整个异步流程包在 withBusy 中防重复提交 */
 $('svcBox').addEventListener('click', async (e) => {
   const th = e.target.closest('th[data-sort]');
   if (th) {
@@ -799,26 +874,28 @@ $('svcBox').addEventListener('click', async (e) => {
   if (!btn || btn.disabled) return;
   const s = (state.overview.services || [])[Number(btn.dataset.i)];
   if (!s) return;
-  if (btn.dataset.act === 'quota') return openQuotaModal(s);
-  if (btn.dataset.act === 'unpublish') {
-    if (!s.published) return;
-    if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
-    const ok = await confirmModal({ title: '取消发布', message: `确认将服务「${s.name}」（${s.slug}）从市场取消发布？用户将无法继续通过市场访问该端点。`, okText: '取消发布' });
-    if (!ok) return;
-    const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/unpublish', { method: 'POST' });
-    if (r.status === 200) { toast('已取消发布：' + s.name); await loadOverview(); renderOverview(); }
-    else if (r.status !== 401) toast(errMsg(r.data, '取消发布失败'), 'err');
-    return;
-  }
-  if (btn.dataset.act === 'delete') {
-    if (s.official) return;
-    if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
-    const ok = await confirmModal({ title: '删除服务', danger: true, okText: '确认删除', message: `此操作不可恢复：将永久删除服务「${s.name}」（${s.slug}）及其调用统计。确认删除？` });
-    if (!ok) return;
-    const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/delete', { method: 'POST' });
-    if (r.status === 200) { toast('已删除：' + s.name); await loadOverview(); renderOverview(); }
-    else if (r.status !== 401) toast(errMsg(r.data, '删除失败'), 'err');
-  }
+  return withBusy(btn, async () => {
+    if (btn.dataset.act === 'quota') return openQuotaModal(s);
+    if (btn.dataset.act === 'unpublish') {
+      if (!s.published) return;
+      if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
+      const ok = await confirmModal({ title: '取消发布', message: `确认将服务「${s.name}」（${s.slug}）从市场取消发布？用户将无法继续通过市场访问该端点。`, okText: '取消发布' });
+      if (!ok) return;
+      const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/unpublish', { method: 'POST' });
+      if (r.status === 200) { toast('已取消发布：' + s.name); await loadOverview(); renderOverview(); }
+      else if (r.status !== 401) toast(errMsg(r.data, '取消发布失败'), 'err');
+      return;
+    }
+    if (btn.dataset.act === 'delete') {
+      if (s.official) return;
+      if (!s.id) { toast('该行缺少服务 id，无法操作', 'err'); return; }
+      const ok = await confirmModal({ title: '删除服务', danger: true, okText: '确认删除', message: `此操作不可恢复：将永久删除服务「${s.name}」（${s.slug}）及其调用统计。确认删除？` });
+      if (!ok) return;
+      const r = await req('/api/admin/services/' + encodeURIComponent(s.id) + '/delete', { method: 'POST' });
+      if (r.status === 200) { toast('已删除：' + s.name); await loadOverview(); renderOverview(); }
+      else if (r.status !== 401) toast(errMsg(r.data, '删除失败'), 'err');
+    }
+  });
 });
 $('svcSearch').addEventListener('input', (e) => { state.svc.q = e.target.value; renderServices(); });
 
@@ -852,6 +929,8 @@ function renderIntents() {
   if (!d) { box.innerHTML = loadingBox('登记数据加载中…'); return; }
   const rows = d.intents || [];
   state.intentView = rows;
+  const ps = $('pageSummary');
+  if (ps && state.tab === 'intents') { ps.textContent = rows.length + ' 条登记'; ps.hidden = false; }
   if (!rows.length) { box.innerHTML = emptyBox('↗', '暂无扩容登记', '用户点击「额度不够？申请更多」后会出现在这里。'); return; }
   box.innerHTML = tblWrap(`<table class="admin"><thead><tr>
     <th>工作区</th><th>申请人</th><th class="num">次数</th><th>渠道</th><th>最近登记</th><th>状态</th><th>备注</th><th class="ops">操作</th>
@@ -876,6 +955,7 @@ $('intentBox').addEventListener('click', async (e) => {
   const row = state.intentView[Number(btn.dataset.i)];
   if (!row) return;
   if (!row.ownerFull) { toast('该行缺少完整 ownerHash，无法操作', 'err'); return; }
+  return withBusy(btn, async () => {
   if (btn.dataset.act === 'grant') {
     const v = await formModal({
       title: '授予额度 — ' + row.owner + '…',
@@ -907,6 +987,7 @@ $('intentBox').addEventListener('click', async (e) => {
     if (r.status === 200) { toast('已拒绝该登记'); await loadOverview(); renderOverview(); }
     else if (r.status !== 401) toast(errMsg(r.data, '操作失败'), 'err');
   }
+  });
 });
 
 /* ---------- 事件流 ---------- */
@@ -930,10 +1011,20 @@ async function loadEvents(reset) {
   state.ev.loaded = true;
   renderEvents();
 }
+/* 时间快捷过滤：前端按已加载数据的 ts 过滤（24h / 7d / 全部），不改后端、保留 limit */
+function evInRange(ev) {
+  if (state.ev.range === 'all') return true;
+  const ts = ev && ev.ts ? new Date(ev.ts).getTime() : NaN;
+  if (isNaN(ts)) return false;
+  const now = Date.now();
+  return ts >= (state.ev.range === '24h' ? now - 86400000 : now - 7 * 86400000);
+}
 function renderEvents() {
-  const list = state.ev.events;
-  $('evCount').textContent = '已加载 ' + list.length + ' 条' + (state.ev.truncated ? '（可能还有更多）' : '');
-  if (!list.length) { $('evBox').innerHTML = emptyBox('≋', '暂无事件', state.ev.type ? '当前类型没有匹配的事件，可切换为「全部类型」。' : '平台产生埋点事件后会出现在这里。'); $('evMoreWrap').innerHTML = ''; return; }
+  const list = state.ev.events.filter(evInRange);
+  $('evCount').textContent = '显示 ' + list.length + ' / 已加载 ' + state.ev.events.length + ' 条' + (state.ev.truncated ? '（可能还有更多）' : '');
+  const ps = $('pageSummary');
+  if (ps && state.tab === 'events') { ps.textContent = list.length + ' 条事件'; ps.hidden = false; }
+  if (!list.length) { $('evBox').innerHTML = emptyBox('≋', '暂无事件', state.ev.type ? '当前类型没有匹配的事件，可切换为「全部类型」。' : (state.ev.range !== 'all' ? '当前时间范围内没有事件，可切换为「全部时间」。' : '平台产生埋点事件后会出现在这里。')); $('evMoreWrap').innerHTML = ''; return; }
   $('evBox').innerHTML = tblWrap(`<table class="admin"><thead><tr><th>时间</th><th>类型</th><th>工作区</th><th>渠道</th><th>详情</th></tr></thead><tbody>${
     list.map((ev) => {
       let meta = '';
@@ -951,13 +1042,28 @@ function renderEvents() {
     ? '<button class="btn btn--sm btn--quiet" id="evMore" type="button">加载更多（每次翻倍，上限 500）</button>'
     : (state.ev.limit >= 500 && state.ev.truncated ? '<p class="hint">已达 500 条上限，可切换类型缩小范围。</p>' : '');
   const more = $('evMore');
-  if (more) more.addEventListener('click', () => { state.ev.limit = Math.min(500, state.ev.limit * 2); loadEvents(true); });
+  if (more) more.addEventListener('click', () => withBusy(more, () => { state.ev.limit = Math.min(500, state.ev.limit * 2); return loadEvents(true); }));
 }
 $('evType').addEventListener('change', (e) => { state.ev.type = e.target.value; loadEvents(true); });
-$('evReload').addEventListener('click', () => loadEvents(true));
+$('evRange').addEventListener('change', (e) => { state.ev.range = e.target.value; renderEvents(); });
+$('evReload').addEventListener('click', () => withBusy($('evReload'), () => loadEvents(true)));
 
 /* ---------- 设置：修改口令 ---------- */
-$('btnPw').addEventListener('click', async () => {
+/* 新口令实时强度提示（纯前端文案提示，不阻断提交）：<10 弱 / <14 中 / ≥14 且含数字+字母 强 */
+function pwStrengthOf(pw) {
+  if (pw.length < 10) return ['弱', 'err'];
+  if (pw.length < 14 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return ['中', 'warn'];
+  return ['强', 'ok'];
+}
+$('pwNew').addEventListener('input', (e) => {
+  const el = $('pwStrength');
+  const v = e.target.value;
+  if (!v) { el.hidden = true; el.innerHTML = ''; return; }
+  const [lvl, tone] = pwStrengthOf(v);
+  el.hidden = false;
+  el.innerHTML = '强度：<span class="pill ' + tone + '">' + lvl + '</span>（建议 ≥14 位且同时包含字母与数字）';
+});
+$('btnPw').addEventListener('click', () => withBusy($('btnPw'), async () => {
   const oldPw = $('pwOld').value, newPw = $('pwNew').value, newPw2 = $('pwNew2').value;
   $('pwErr').hidden = true;
   const fail = (m) => { $('pwErr').textContent = m; $('pwErr').hidden = false; };
@@ -987,7 +1093,7 @@ $('btnPw').addEventListener('click', async () => {
   }
   if (r.status === 401) return fail('旧口令不正确');
   if (r.status !== 401) fail(errMsg(r.data, '修改失败'));
-});
+}));
 
 /* ---------- 登录 / 退出 / 顶栏 ---------- */
 async function doAuth() {
@@ -1014,18 +1120,18 @@ async function doAuth() {
   showApp(); renderOverview(); renderTrend();
   toast('登录成功');
 }
-$('btnAuth').addEventListener('click', doAuth);
-$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
+$('btnAuth').addEventListener('click', () => withBusy($('btnAuth'), doAuth));
+$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') withBusy($('btnAuth'), doAuth); });
 
-$('btnLogout').addEventListener('click', async () => {
+$('btnLogout').addEventListener('click', () => withBusy($('btnLogout'), async () => {
   await req('/api/admin/logout', { method: 'POST', noAuthRedirect: true });
   state.token = ''; sessionStorage.removeItem('a2m_admin_token');
   state.overview = null; state.ev.loaded = false;
   showAuth('运维登录', '输入运维口令查看数据。', '进入');
   toast('已退出');
-});
+}));
 
-$('btnRefresh').addEventListener('click', async () => {
+$('btnRefresh').addEventListener('click', () => withBusy($('btnRefresh'), async () => {
   if (state.tab === 'events') { loadEvents(true); renderTrend(); return; }
   if (state.tab === 'users') {
     const ok = await loadUsers();
@@ -1037,7 +1143,7 @@ $('btnRefresh').addEventListener('click', async () => {
   if (!ok) return toast('刷新失败', 'err');
   renderOverview(); renderTrend();
   toast('已刷新');
-});
+}));
 
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('.tab');

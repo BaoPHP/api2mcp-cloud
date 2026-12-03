@@ -154,6 +154,23 @@ async function main() {
     && /function confirmModal[\s\S]{0,400}overlay\.hidden = false;/.test(adminHtml)
     && /function formModal[\s\S]{0,400}overlay\.hidden = false;/.test(adminHtml));
 
+  // 9) 管理台交互深度打磨：防重复提交 / KPI 跳转 / 排序 / 时间过滤 / 口令强度 / tab 持久化
+  ok('管理台防重复提交 withBusy 包装', adminHtml.indexOf('async function withBusy') !== -1 &&
+    adminHtml.indexOf("btn.classList.add('is-busy')") !== -1 && adminHtml.indexOf('finally { btn.disabled = false') !== -1);
+  ok('管理台 modal mOk 提交禁用', (adminHtml.match(/\$\('mOk'\)\.disabled = true;/g) || []).length >= 2);
+  ok('管理台 busy 视觉样式存在', adminHtml.indexOf('.btn.is-busy') !== -1 && adminHtml.indexOf('#btnRefresh.is-busy') !== -1);
+  ok('管理台 KPI 卡可跳转', adminHtml.indexOf('KPI_NAV') !== -1 && adminHtml.indexOf('.kpi[data-nav]') !== -1 &&
+    adminHtml.indexOf("$('kpiGrid').addEventListener('click'") !== -1);
+  ok('管理台用户表可排序', adminHtml.indexOf('data-sort="services"') !== -1 &&
+    adminHtml.indexOf('state.users.sortKey === key') !== -1);
+  ok('管理台表格计数徽章', adminHtml.indexOf('id="acctBadge"') !== -1 && adminHtml.indexOf('id="anonBadge"') !== -1);
+  ok('管理台事件流时间过滤', adminHtml.indexOf('id="evRange"') !== -1 && adminHtml.indexOf('function evInRange') !== -1);
+  ok('管理台口令强度提示', adminHtml.indexOf('id="pwStrength"') !== -1 && adminHtml.indexOf('function pwStrengthOf') !== -1);
+  ok('管理台 tab 状态持久化', adminHtml.indexOf("a2m_admin_tab") !== -1 &&
+    adminHtml.indexOf("sessionStorage.setItem('a2m_admin_tab', tab)") !== -1);
+  ok('管理台顶栏数据摘要', adminHtml.indexOf('id="pageSummary"') !== -1 && adminHtml.indexOf("ps.textContent") !== -1);
+  ok('管理台行操作包 busy', (adminHtml.match(/withBusy\(btn, /g) || []).length >= 7);
+
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
   global.clearTimeout = realClearTimeout;
