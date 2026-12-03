@@ -140,6 +140,47 @@ function main() {
   }
 
   // ------------------------------------------------------------------
+  // 4b) P1-6（安全级）：A2M_RUNTIME_PROVIDER 配错值必须抛错，绝不静默回落 mock
+  //     （mock 用 child_process 在进程内跑用户代码，无 gVisor/cgroup/seccomp 隔离）
+  // ------------------------------------------------------------------
+  {
+    const adapters = require(path.join(ROOT, 'runtime-plane', 'adapters', 'index.js'));
+    const saved = process.env.A2M_RUNTIME_PROVIDER;
+    // ① 配错值 → 抛错
+    let threw = false;
+    process.env.A2M_RUNTIME_PROVIDER = 'k8';       // 拼写错误（合法值是 k8s）
+    try { adapters.getProvider(); } catch (e) { threw = true; }
+    ok('P1-6 provider 配错值（k8）→ 抛错', threw === true);
+    threw = false;
+    process.env.A2M_RUNTIME_PROVIDER = 'production';
+    try { adapters.getProvider(); } catch (e) { threw = true; }
+    ok('P1-6 provider 配错值（production）→ 抛错', threw === true);
+    threw = false;
+    process.env.A2M_RUNTIME_PROVIDER = 'kubernets';
+    try { adapters.getProvider(); } catch (e) { threw = true; }
+    ok('P1-6 provider 配错值（kubernets）→ 抛错', threw === true);
+    // ② 三种合法值 → 不抛错且返回对应实现
+    const legal = { mock: 'mock', docker: 'docker', k8s: 'k8s' };
+    let legalOk = true;
+    for (const [v, expected] of Object.entries(legal)) {
+      process.env.A2M_RUNTIME_PROVIDER = v;
+      try { if (adapters.getProvider().name !== expected) legalOk = false; }
+      catch (e) { legalOk = false; }
+    }
+    ok('P1-6 三种合法值均正确解析', legalOk === true);
+    // ③ 未设置 → 回落 mock（M0 文档化默认）
+    process.env.A2M_RUNTIME_PROVIDER = '';
+    const unset = adapters.getProvider();
+    ok('P1-6 未设置 → 回落 mock（文档化默认）', unset.name === 'mock');
+    // ④ 删除静默回退：任何未识别值都不得返回 mock 实现
+    process.env.A2M_RUNTIME_PROVIDER = 'k8';
+    let fellBack = false;
+    try { fellBack = adapters.getProvider().name === 'mock'; } catch (e) { /* 期望抛错 */ }
+    ok('P1-6 静默回落 mock 已删除', fellBack === false);
+    process.env.A2M_RUNTIME_PROVIDER = saved;
+  }
+
+  // ------------------------------------------------------------------
   // 5) 控制面 runtime-client 只发 HTTP（不得有文件执行能力）
   // ------------------------------------------------------------------
   {

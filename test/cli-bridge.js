@@ -198,6 +198,139 @@ async function main() {
       sessionId: 'McStNotExistSession'
     });
     ok('不存在的会话 → 404', res.status === 404, JSON.stringify(res.body));
+    // P1-7（架构 §4.4.1 D9 权威格式）：404 + -32001 + error.data 四字段
+    ok('D9 错误码为 -32001', res.body.error && res.body.error.code === -32001, JSON.stringify(res.body.error));
+    ok('D9 error.data.reason = SESSION_STALE',
+      res.body.error.data && res.body.error.data.reason === 'SESSION_STALE');
+    ok('D9 error.data.reinitializeRequired = true',
+      res.body.error.data && res.body.error.data.reinitializeRequired === true);
+    ok('D9 error.data.action 有指引',
+      res.body.error.data && typeof res.body.error.data.action === 'string' && !!res.body.error.data.action);
+    ok('D9 reasonDetail = session_expired（未知 id）',
+      res.body.error.data && res.body.error.data.reasonDetail === 'session_expired',
+      JSON.stringify(res.body.error.data));
+  }
+
+  // ------------------------------------------------------------------
+  // 10b) D9 reasonDetail 六值可区分（实例重启 / 回收 / 停止 / 版本切换）
+  // ------------------------------------------------------------------
+  {
+    const bridge = new bridgeMod.Bridge({ runtimeClient: fakeRuntime(), allowedOrigins: ['*'] });
+    const init = await bridge.handlePost(null, null, server.slug, {
+      ownerHash: OWNER,
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize' }
+    });
+    const sid = init.headers['Mcp-Session-Id'];
+    const sessRec = cliStore.readSessions().find(s => s && s.sessionId === sid);
+    const instRec = registry.getInstance(OWNER, sessRec.instanceId);
+
+    // ① 实例重启（runtimeInstanceId 变化）→ instance_restarted
+    registry.touchInstance(OWNER, instRec.id, { runtimeInstanceId: 'rt_' + '9'.repeat(16) });
+    let res = await bridge.handlePost(null, null, server.slug, {
+      ownerHash: OWNER,
+      body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      sessionId: sid
+    });
+    ok('D9 实例重启 → 404 + instance_restarted',
+      res.status === 404 && res.body.error.data.reasonDetail === 'instance_restarted',
+      JSON.stringify(res.body.error && res.body.error.data));
+    // 恢复句柄，继续用同一会话测其它原因
+    registry.touchInstance(OWNER, instRec.id, { runtimeInstanceId: sessRec.runtimeInstanceId });
+
+    // ② 显式停止（release 后实例进入 STOPPED 终态）→ instance_stopped
+    registry.transitionInstance(OWNER, instRec.id, 'STOPPING');
+    registry.transitionInstance(OWNER, instRec.id, 'STOPPED');
+    res = await bridge.handlePost(null, null, server.slug, {
+      ownerHash: OWNER,
+      body: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+      sessionId: sid
+    });
+    ok('D9 实例停止 → instance_stopped',
+      res.status === 404 && res.body.error.data.reasonDetail === 'instance_stopped',
+      JSON.stringify(res.body.error && res.body.error.data));
+
+    // ③ 回收（句柄缺失但未走 STOPPED 终态，PROVISIONING 中的新实例）→ instance_recycled
+    {
+      const fresh = registry.createInstance(OWNER, server.id, version.id, {});
+      const sess2 = {
+        sessionId: 'McStRecycleTest', serverId: server.id, versionId: version.id,
+        instanceId: fresh.record.id, runtimeInstanceId: null, ownerHash: OWNER,
+        expiresAt: new Date(Date.now() + 3600000).toISOString(), state: 'ACTIVE'
+      };
+      cliStore.mutateSessions(l => { l.push(sess2); return l; });
+      res = await bridge.handlePost(null, null, server.slug, {
+        ownerHash: OWNER,
+        body: { jsonrpc: '2.0', id: 6, method: 'tools/list' },
+        sessionId: sess2.sessionId
+      });
+      ok('D9 实例回收（句柄缺失）→ instance_recycled',
+        res.status === 404 && res.body.error.data.reasonDetail === 'instance_recycled',
+        JSON.stringify(res.body.error && res.body.error.data));
+    }
+
+    // ④ 崩溃（RUNNING → FAILED）→ instance_crashed
+    {
+      const ci = registry.createInstance(OWNER, server.id, version.id, {});
+      registry.touchInstance(OWNER, ci.record.id, { runtimeInstanceId: 'rt_' + 'c'.repeat(16) });
+      registry.transitionInstance(OWNER, ci.record.id, 'RUNNING', { runtimeInstanceId: 'rt_' + 'c'.repeat(16) });
+      registry.transitionInstance(OWNER, ci.record.id, 'FAILED', { failClass: 'CRASH' });
+      const sess3 = {
+        sessionId: 'McStCrashTest', serverId: server.id, versionId: version.id,
+        instanceId: ci.record.id, runtimeInstanceId: 'rt_' + 'c'.repeat(16), ownerHash: OWNER,
+        expiresAt: new Date(Date.now() + 3600000).toISOString(), state: 'ACTIVE'
+      };
+      cliStore.mutateSessions(l => { l.push(sess3); return l; });
+      res = await bridge.handlePost(null, null, server.slug, {
+        ownerHash: OWNER,
+        body: { jsonrpc: '2.0', id: 7, method: 'tools/list' },
+        sessionId: sess3.sessionId
+      });
+      ok('D9 实例崩溃 → instance_crashed',
+        res.status === 404 && res.body.error.data.reasonDetail === 'instance_crashed',
+        JSON.stringify(res.body.error && res.body.error.data));
+    }
+
+    // ⑤ 版本切换（新建 READY 版本并设为活动）→ version_switched
+    {
+      const v2 = registry.createVersion(OWNER, server.id, {
+        argv: ['npx', '-y', 'pkg@2.0.0', '--stdio'], imageRef: IMAGE_REF
+      });
+      registry.transitionVersion(OWNER, v2.record.id, 'BUILDING');
+      registry.transitionVersion(OWNER, v2.record.id, 'READY');
+      const setv = registry.setActiveVersion(OWNER, server.id, v2.record.id);
+      res = await bridge.handlePost(null, null, server.slug, {
+        ownerHash: OWNER,
+        body: { jsonrpc: '2.0', id: 8, method: 'tools/list' },
+        sessionId: sid
+      });
+      ok('D9 版本切换 → version_switched',
+        res.status === 404 && res.body.error.data.reasonDetail === 'version_switched',
+        JSON.stringify(res.body.error && res.body.error.data));
+      registry.setActiveVersion(OWNER, server.id, version.id);
+    }
+
+    // ④ reasonDetail 六值枚举完整性（导出常量与架构 §4.4.1 5c 一致）
+    const six = ['instance_recycled', 'instance_restarted', 'instance_crashed',
+      'instance_stopped', 'session_expired', 'version_switched'];
+    ok('D9 reasonDetail 六值枚举完整导出',
+      Array.isArray(bridgeMod.SESSION_STALE_REASONS)
+      && six.every(r => bridgeMod.SESSION_STALE_REASONS.includes(r)));
+    // ⑤ 会话失效不计费（架构 §4.4.1 5d）：404 不得增加 calls
+    const usageBefore = (function () {
+      const u = require(path.join(__dirname, '..', 'lib', 'cli', 'usage.js'));
+      return u.ownerMonthUsage(OWNER, u.currentMonth()).calls;
+    })();
+    await bridge.handlePost(null, null, server.slug, {
+      ownerHash: OWNER,
+      body: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'x' } },
+      sessionId: 'McStNotExistSession'
+    });
+    const usageAfter = (function () {
+      const u = require(path.join(__dirname, '..', 'lib', 'cli', 'usage.js'));
+      return u.ownerMonthUsage(OWNER, u.currentMonth()).calls;
+    })();
+    ok('D9 会话失效不计费（calls 不变）', usageAfter === usageBefore,
+      'before=' + usageBefore + ' after=' + usageAfter);
   }
 
   // ------------------------------------------------------------------

@@ -175,6 +175,12 @@ async function main() {
     threw = false;
     try { await client.release(INST, { grace: 1 }, SRV); } catch (e) { threw = true; }
     ok('release graceSec 对象 → 抛错', threw === true);
+    threw = false;
+    try { await client.release('i_x', 'abc', 'srv_' + '1'.repeat(18)); } catch (e) { threw = true; }
+    ok('release graceSec 字符串 → 抛错（P2-3，不透传错型）', threw === true);
+    threw = false;
+    try { await client.release('i_x', '30', 'srv_' + '1'.repeat(18)); } catch (e) { threw = true; }
+    ok('release graceSec 数字字符串也拒绝（不隐式转换）', threw === true);
 
     // ⑤ restart 同样校验
     threw = false;

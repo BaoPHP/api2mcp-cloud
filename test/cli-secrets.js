@@ -65,6 +65,14 @@ function main() {
     ok('IPv4 被脱敏', redact.redact('192.168.1.10') === '[REDACTED_IP]');
     ok('looksSensitive 命中', redact.looksSensitive('sk-' + 'a'.repeat(24)) === true);
     ok('looksSensitive 未误报普通文本', redact.looksSensitive('hello world') === false);
+    // P1-8（架构 §5.4 R-3）：对**已脱敏文本**必须返回 false（口径 = redact(t) !== t）
+    ok('looksSensitive 对已脱敏标记不误报（token=[REDACTED]）',
+      redact.looksSensitive('token=[REDACTED]') === false);
+    ok('looksSensitive 对 [REDACTED_KEY] 不误报', redact.looksSensitive('[REDACTED_KEY]') === false);
+    ok('looksSensitive 对 «REDACTED» 不误报', redact.looksSensitive('«REDACTED»') === false);
+    ok('looksSensitive 对未知标记变体 [REDACTED_FOO] 不误报',
+      redact.looksSensitive('[REDACTED_FOO]') === false);
+    ok('looksSensitive 对明文密钥仍返回 true', redact.looksSensitive('token=abcdefghijklmnop') === true);
     ok('hint 保留前 4 后 2', redact.hint('abcdefghijkl') === 'abcd••••kl');
   }
 
