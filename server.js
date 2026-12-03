@@ -16,6 +16,7 @@ const net = require('net');
 const dns = require('dns').promises;
 const generator = require('./lib/generator');
 const store = require('./lib/store');
+const { createLimiter } = require('./lib/rate-limit');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -106,20 +107,10 @@ function srcFromReq(req, body) {
 // 前端通用上报只允许约定事件类型，避免任意写入污染事件流。
 const ALLOWED_CLIENT_EVENT_TYPES = new Set(['upgrade_intent', 'landing_visit']);
 // 基础频率限制：同一 owner 每分钟最多 10 条客户端事件，防止刷量。
+// 使用带过期清理 + 硬上限的限流器，避免随机 key 撑爆内存（DoS / 内存泄漏）。
 const EVENT_RATE_LIMIT = 10;
 const EVENT_RATE_WINDOW_MS = 60 * 1000;
-const eventRateBuckets = new Map();
-function eventRateAllowed(key) {
-  const now = Date.now();
-  let b = eventRateBuckets.get(key);
-  if (!b || now - b.start >= EVENT_RATE_WINDOW_MS) {
-    b = { start: now, count: 0 };
-    eventRateBuckets.set(key, b);
-  }
-  if (b.count >= EVENT_RATE_LIMIT) return false;
-  b.count += 1;
-  return true;
-}
+const eventLimiter = createLimiter({ limit: EVENT_RATE_LIMIT, windowMs: EVENT_RATE_WINDOW_MS });
 
 async function apiRecordEvent(req, res) {
   const oh = ownerHashFromReq(req);
@@ -129,7 +120,7 @@ async function apiRecordEvent(req, res) {
   if (!ALLOWED_CLIENT_EVENT_TYPES.has(type)) {
     return json(res, 400, { error: '不支持的事件类型' });
   }
-  if (!eventRateAllowed(oh)) {
+  if (!eventLimiter.allow(oh)) {
     return json(res, 429, { error: '事件上报过于频繁，请稍后再试' });
   }
   store.appendEvent({

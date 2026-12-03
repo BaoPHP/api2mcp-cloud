@@ -11,7 +11,8 @@
     "test:market": "node test/market.js",
     "test:kpi": "node test/kpi.js",
     "test:billing": "node test/shadow-billing.js",
-    "test:frontend": "node test/frontend-feedback.js"
+    "test:frontend": "node test/frontend-feedback.js",
+    "test:ratelimit": "node test/rate-limit.js"
   },
   "license": "MIT",
   "engines": {
