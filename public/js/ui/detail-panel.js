@@ -2,6 +2,7 @@
 // 保留旧 DOM id 契约，data-detail-id / data-calls-for 用于局部刷新。
 
 import { escapeHtml } from '../core/dom.js';
+import { mcpEndpointUrl } from '../core/endpoint-url.js';
 import { api } from '../core/api.js';
 import { getState, setState } from '../core/store.js';
 import { stateBox } from './states.js';
@@ -10,7 +11,7 @@ import { renderTester } from './tester.js';
 
 // X-Mcp-Key 配置模板单一构造处（修复 P-36）。key 参数由调用方提供，函数不存储。
 export function buildClientConfig(slug, key = '<YOUR_API_KEY>') {
-  const url = location.origin + '/api/mcp/' + slug;
+  const url = mcpEndpointUrl(slug);
   return {
     mcpServers: {
       [slug]: {
@@ -119,26 +120,32 @@ function renderDetailPanel(panel, detail) {
       <div class="stat-card"><div class="num">${escapeHtml(String(stats.avgMs || 0))}ms</div><div class="lbl">平均耗时</div></div>
     </div>
     <div class="stat-foot">最近调用：${escapeHtml(last)} · MCP 调用 ${escapeHtml(String(bySrc.mcp || 0))} 次 · 在线测试 ${escapeHtml(String(bySrc.test || 0))} 次</div>
-    <div class="calls-wrap">
-      <div class="calls-head">
-        <h4 style="margin:0">最近调用</h4>
-        <button class="btn btn--sm" type="button" data-action="export" data-id="${escapeHtml(s.id)}">导出独立 Server</button>
+    <details class="detail-fold">
+      <summary>最近调用（${escapeHtml(String((stats.log || []).length))} 条）</summary>
+      <div class="calls-wrap">
+        <div class="calls-head">
+          <h4 style="margin:0">最近调用</h4>
+          <button class="btn btn--sm" type="button" data-action="export" data-id="${escapeHtml(s.id)}">导出独立 Server</button>
+        </div>
+        <div class="calls-scroll" data-calls-for="${escapeHtml(s.id)}">${callsTableHtml(s.id, stats.log || [])}</div>
       </div>
-      <div class="calls-scroll" data-calls-for="${escapeHtml(s.id)}">${callsTableHtml(s.id, stats.log || [])}</div>
-    </div>
+    </details>
     <h3>工具列表</h3>
     <p class="hint">base URL: ${escapeHtml(s.config && s.config.baseUrl)} · 工具数: ${escapeHtml(String(tools.length))}</p>
     ${renderToolList(tools, { onPick: true })}
     ${renderTester(s.id, tools)}
     ${authHtml}
-    <div class="field" style="margin-top:18px">
-      <label>AI 客户端配置</label>
-      <p class="hint hint--aux">配置里的 <code>&lt;YOUR_API_KEY&gt;</code> 是占位符：请替换为安装/生成时保存的 API Key；若未保存，点上方「重置 Key」生成新的（旧 Key 立即失效）。</p>
-      <div class="prewrap">
-        <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
-        <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
+    <details class="detail-fold">
+      <summary>AI 客户端配置 JSON</summary>
+      <div class="field" style="margin-top:12px">
+        <label>AI 客户端配置</label>
+        <p class="hint hint--aux">配置里的 <code>&lt;YOUR_API_KEY&gt;</code> 是占位符：请替换为安装/生成时保存的 API Key；若未保存，点「重置 Key」生成新的（旧 Key 立即失效）。</p>
+        <div class="prewrap">
+          <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
+          <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
+        </div>
       </div>
-    </div>`;
+    </details>`;
 }
 
 export function callsTableHtml(id, calls) {

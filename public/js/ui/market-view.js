@@ -38,22 +38,24 @@ function renderMarketList(list) {
 
 export function renderMarketCard(s) {
   const toolNames = s.toolNames && s.toolNames.length
-    ? s.toolNames.slice(0, 8).map((n) => '<code>' + String(n).replace(/[&<>"']/g, (c) => ({
+    ? s.toolNames.slice(0, 6).map((n) => '<code>' + String(n).replace(/[&<>"']/g, (c) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      })[c]) + '</code>').join(' ')
-    : '—';
-  const more = s.toolCount > 8 ? ' 等 ' + s.toolCount + ' 个' : '';
+      })[c]) + '</code>').join('')
+    : '';
+  const more = s.toolCount > 6 ? '<span class="market-more">+' + (s.toolCount - 6) + '</span>' : '';
   const published = String(s.publishedAt || '').slice(0, 10);
+  const initial = String(s.name || 'A').trim().charAt(0).toUpperCase();
   return `<div class="card market-card">
     <div class="market-card__head">
+      <span class="market-card__logo" aria-hidden="true">${escapeHtml(initial)}</span>
       <div class="market-card__body">
-        <div class="market-card__name">${escapeHtml(s.name)}</div>
-        <div class="hint" style="font-size:var(--fs-aux);word-break:break-all">${escapeHtml(s.description || s.endpointPath)}</div>
+        <div class="market-card__name">${escapeHtml(s.name)}<span class="badge badge--warn">只读</span></div>
+        ${s.description ? `<p class="market-card__desc">${escapeHtml(s.description)}</p>` : ''}
+        <div class="market-card__tools">${toolNames ? '工具：' + toolNames + more : '暂无只读工具'}</div>
+        <div class="market-card__meta">发布于 ${escapeHtml(published)} · ${escapeHtml(String(s.toolCount))} 个只读工具 · <code>${escapeHtml(s.endpointPath)}</code></div>
       </div>
       <button class="btn btn--primary btn--sm" type="button" data-action="install"
               data-slug="${escapeHtml(s.slug)}" aria-label="安装 ${escapeHtml(s.name)}">一键安装</button>
     </div>
-    <div class="market-card__tools">工具：${toolNames}${escapeHtml(more)}</div>
-    <div class="market-card__meta">发布于 ${escapeHtml(published)} · ${escapeHtml(String(s.toolCount))} 个只读工具</div>
   </div>`;
 }

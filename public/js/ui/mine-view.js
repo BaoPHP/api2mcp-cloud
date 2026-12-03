@@ -4,6 +4,7 @@ import { $, escapeHtml } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { getState, setState } from '../core/store.js';
 import { stateBox } from './states.js';
+import { mcpEndpointUrl } from '../core/endpoint-url.js';
 import { updateTabCount } from './tabs.js';
 
 export async function loadServices() {
@@ -59,11 +60,10 @@ function renderServiceList(list) {
       '<button class="btn btn--sm" type="button" data-tab="generate">去生成服务</button>');
     return;
   }
-  const hostOrigin = location.origin;
   const newId = getState().newServiceId;
 
   host.innerHTML = list.map((s) => {
-    const url = hostOrigin + '/api/mcp/' + s.slug;
+    const url = mcpEndpointUrl(s.slug);
     const meths = s.config && s.config.allowWrite ? '读写' : '只读';
     const isNew = s.id === newId;
     return `<div class="svc${isNew ? ' is-new' : ''}" data-svc-card="${escapeHtml(s.id)}">

@@ -118,6 +118,20 @@ async function main() {
   ok('app.js 接入 confirmDialog', appJs.indexOf("from './ui/confirm-dialog.js'") !== -1);
   ok('确认框样式存在', viewsCss.indexOf('.confirm-dialog') !== -1 && viewsCss.indexOf('.detail-modal') !== -1);
 
+  // 7) sharecode 门禁修复 + 折叠 + 市场排版
+  const endpointJs = fs.readFileSync(path.join(root, 'public', 'js', 'core', 'endpoint-url.js'), 'utf8');
+  const marketJs = fs.readFileSync(path.join(root, 'public', 'js', 'ui', 'market-view.js'), 'utf8');
+  const mineJs = fs.readFileSync(path.join(root, 'public', 'js', 'ui', 'mine-view.js'), 'utf8');
+  const genJs = fs.readFileSync(path.join(root, 'public', 'js', 'ui', 'generate-view.js'), 'utf8');
+  ok('endpoint-url 存在 sharecode 注入', endpointJs.indexOf('sharecode') !== -1 && endpointJs.indexOf('mcpEndpointUrl') !== -1);
+  ok('详情配置走带门禁 URL', detailJs.indexOf('mcpEndpointUrl(slug)') !== -1);
+  ok('生成结果 URL 带门禁', genJs.indexOf('mcpEndpointUrl(s.slug)') !== -1);
+  ok('服务列表 URL 带门禁', mineJs.indexOf('mcpEndpointUrl(s.slug)') !== -1);
+  ok('详情次要区块折叠', detailJs.indexOf('detail-fold') !== -1 && (detailJs.match(/<details class="detail-fold"/g) || []).length === 2);
+  ok('弹窗隐藏滚动条', viewsCss.indexOf('scrollbar-width: none') !== -1);
+  ok('市场卡片含图标徽章', marketJs.indexOf('market-card__logo') !== -1);
+  ok('市场描述两行截断', viewsCss.indexOf('-webkit-line-clamp: 2') !== -1);
+
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
   global.clearTimeout = realClearTimeout;

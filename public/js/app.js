@@ -57,7 +57,7 @@ async function registerUpgradeIntent(btn) {
       btn.textContent = '已登记';
       btn.setAttribute('aria-label', '升级需求已登记');
     }
-    notify('已记录你的需求，付费通道开放后会优先通知');
+    notify('已登记你的扩容需求，额度提升通道开放后会优先通知');
   } catch (e) {
     setState({ upgradeIntent: { status: 'idle', registered: false } });
     if (btn) { btn.disabled = false; btn.textContent = original; }

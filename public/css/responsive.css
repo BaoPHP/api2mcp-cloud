@@ -23,6 +23,8 @@
   .account-email { max-width: 120px; }
   .auth-dialog, .confirm-dialog, .detail-modal { padding: var(--sp-4); }
   .detail-backdrop { padding-top: var(--sp-3); }
+  .market-card__head { flex-wrap: wrap; }
+  .market-card__head .btn { width: 100%; }
   .tab { padding: var(--sp-2); }
   .card { padding: var(--sp-4); }
   .tester select { min-width: 0; width: 100%; }

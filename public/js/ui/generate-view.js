@@ -7,6 +7,7 @@ import { notify, showMsg, clearMsg } from '../core/notify.js';
 import { withButtonLoading } from '../core/dom.js';
 import { renderToolList } from './tool-list.js';
 import { buildClientConfig } from './detail-panel.js';
+import { mcpEndpointUrl } from '../core/endpoint-url.js';
 import { getChannel } from '../core/channel.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -148,7 +149,7 @@ async function onGenerate() {
 // 结果区：保留全部旧 DOM id；X-Mcp-Key 配置模板复用 buildClientConfig。
 function renderGenerateResult(data) {
   const s = data.service;
-  const url = location.origin + '/api/mcp/' + s.slug;
+  const url = mcpEndpointUrl(s.slug);
   const cfg = buildClientConfig(s.slug, data.apiKey);
 
   $('outKey').textContent = data.apiKey;
