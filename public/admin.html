@@ -379,6 +379,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay
 function confirmModal(opts) {
   return new Promise((resolve) => {
     modalResolve = resolve;
+    overlay.hidden = false; // 打开遮罩（修复：此前从未取消 hidden，弹窗永远不可见）
     $('modalBox').className = 'modal' + (opts.danger ? ' modal--danger' : '');
     $('modalBox').innerHTML = `
       ${opts.danger ? '<div class="modal-alert">!</div>' : ''}
@@ -397,6 +398,7 @@ function confirmModal(opts) {
 function formModal(opts) {
   return new Promise((resolve) => {
     modalResolve = resolve;
+    overlay.hidden = false; // 打开遮罩（修复：此前从未取消 hidden，弹窗永远不可见）
     const fields = opts.fields || [];
     $('modalBox').className = 'modal';
     $('modalBox').innerHTML = `

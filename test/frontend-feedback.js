@@ -147,6 +147,12 @@ async function main() {
   ok('服务端注册运维路由', serverJs2.indexOf("p === '/admin'") !== -1 && serverJs2.indexOf('/api/admin/setup') !== -1);
   // 回归：admin.html 的 req 必须对 body 做 JSON.stringify（曾漏掉导致 setup 报"口令长度"误错）
   ok('运维页请求体序列化', adminHtml.indexOf('fetchOpts.body = JSON.stringify(fetchOpts.body)') !== -1);
+  // 回归：confirmModal/formModal 必须取消 overlay 的 hidden（曾漏掉导致行操作按钮"点击无反应"，弹窗永不显示）
+  const modalOpenCount = (adminHtml.match(/overlay\.hidden = false;/g) || []).length;
+  ok('运维页模态打开取消 hidden', modalOpenCount >= 2
+    && adminHtml.indexOf('overlay.hidden = true') !== -1
+    && /function confirmModal[\s\S]{0,400}overlay\.hidden = false;/.test(adminHtml)
+    && /function formModal[\s\S]{0,400}overlay\.hidden = false;/.test(adminHtml));
 
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
