@@ -7,6 +7,7 @@ import { notify, showMsg, clearMsg } from '../core/notify.js';
 import { withButtonLoading } from '../core/dom.js';
 import { renderToolList } from './tool-list.js';
 import { buildClientConfig } from './detail-panel.js';
+import { getChannel } from '../core/channel.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_RETRY = 0;
@@ -68,7 +69,7 @@ async function onFetchUrl() {
   if (!u) return showMsg('请先填写 spec URL。', 'err');
   await withButtonLoading($('btnFetchUrl'), '拉取中…', async () => {
     try {
-      const data = await api('/api/fetch-spec', 'POST', { url: u });
+      const data = await api('/api/fetch-spec', 'POST', { url: u, src: getChannel() });
       $('specText').value = data.specText;
       $('specFile').value = '';
       if (data.serverUrl && !$('cfgBaseUrl').value.trim()) $('cfgBaseUrl').value = data.serverUrl;
@@ -100,7 +101,8 @@ async function onGenerate() {
     headers: parseHeaders($('cfgHeaders').value),
     timeoutMs: parseInt($('cfgTimeout').value, 10) || DEFAULT_TIMEOUT_MS,
     retry: parseInt($('cfgRetry').value, 10) || DEFAULT_RETRY,
-    retryDelayMs: parseInt($('cfgRetryDelay').value, 10) || DEFAULT_RETRY_DELAY_MS
+    retryDelayMs: parseInt($('cfgRetryDelay').value, 10) || DEFAULT_RETRY_DELAY_MS,
+    src: getChannel()
   };
   if (!payload.name) delete payload.name;
   if (!payload.slug) delete payload.slug;
@@ -120,7 +122,7 @@ async function onGenerate() {
       notify('生成成功');
     } catch (e) {
       setState({ generate: { status: 'error', result: null, auth: [] }, errors: { ...getState().errors, generate: e.message } });
-      showMsg(e.message, 'err');
+      showMsg(e.message + (/额度|上限|QUOTA_EXCEEDED/.test(e.message) ? ' 额度不够可在「我的 MCP 服务」顶部登记申请更多。' : ''), 'err');
     }
   });
 }

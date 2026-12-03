@@ -14,6 +14,7 @@ import { openDetail, closeDetail, refreshStats } from './ui/detail-panel.js';
 import { runTest, pickTool, copyFrom } from './ui/tester.js';
 import { initToolListKeyboard } from './ui/tool-list.js';
 import { SECRET_NOTES } from './ui/secret-dialog.js';
+import { getChannel } from './core/channel.js';
 
 const OWNER_KEY_STORAGE = 'api2mcp_cloud_owner_key';
 
@@ -39,6 +40,29 @@ function onTabChange(tab) {
 
 // ---- 业务动作 ----
 let publishingNoteShown = false;
+
+// G6：升级意愿登记。同一工作区只上报一次，状态仅在内存中，服务端限流兜底。
+async function registerUpgradeIntent(btn) {
+  const st = getState().upgradeIntent;
+  if (st.status === 'loading' || st.registered) return;
+  const original = btn ? btn.textContent : '';
+  setState({ upgradeIntent: { status: 'loading', registered: false } });
+  if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+  try {
+    await api('/api/events', 'POST', { type: 'upgrade_intent', src: getChannel() });
+    setState({ upgradeIntent: { status: 'registered', registered: true } });
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '已登记';
+      btn.setAttribute('aria-label', '升级需求已登记');
+    }
+    notify('已记录你的需求，付费通道开放后会优先通知');
+  } catch (e) {
+    setState({ upgradeIntent: { status: 'idle', registered: false } });
+    if (btn) { btn.disabled = false; btn.textContent = original; }
+    showMsg('登记失败：' + e.message, 'err');
+  }
+}
 
 async function togglePublish(id, el) {
   const willPublish = el.dataset.published !== '1';
@@ -114,7 +138,7 @@ async function installMarket(slug, el) {
         }
       });
     } catch (e) {
-      showMsg(e.message, 'err');
+      showMsg(e.message + (/额度|上限|QUOTA_EXCEEDED/.test(e.message) ? ' 额度不够可在「我的 MCP 服务」顶部登记申请更多。' : ''), 'err');
     }
   });
 }
@@ -157,7 +181,8 @@ const ACTIONS = {
   copy: (_, el) => copyFrom(el),
   'test-generated': () => testGeneratedService(),
   'reload-services': () => loadServices(),
-  'reload-market': () => loadMarket()
+  'reload-market': () => loadMarket(),
+  'upgrade-intent': (_, el) => registerUpgradeIntent(el)
 };
 
 function initDelegation() {

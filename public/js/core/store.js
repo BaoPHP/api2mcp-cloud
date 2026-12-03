@@ -10,7 +10,8 @@ const state = {
   detail: null,     // { id, service, tools, stats, authRequirements, autoFocus }
   loading: { services: false, market: false, detail: false },
   errors: { services: null, market: null, detail: null, generate: null },
-  newServiceId: null // 安装/生成后的高亮 id（opaque id，不含 key）
+  newServiceId: null, // 安装/生成后的高亮 id（opaque id，不含 key）
+  upgradeIntent: { status: 'idle', registered: false } // idle | loading | registered；仅内存态，不写 localStorage
 };
 
 const listeners = new Set();
