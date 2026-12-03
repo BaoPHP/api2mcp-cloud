@@ -12,6 +12,8 @@ process.env.A2M_DATA_DIR = path.join(TMP_DIR, 'data');
 process.env.A2M_CLI_DIR = path.join(TMP_DIR, 'data', 'cli');
 // 主密钥（测试专用）：config.env 走加密通道需要它。
 process.env.A2M_CLI_MASTER_KEY = Buffer.alloc(32, 0x5a).toString('base64');
+// 命令签名密钥（ADR-6）：argvSig 需要它；长度必须 ≥ 32 字节。
+process.env.A2M_CLI_COMMAND_SECRET = 'registry-test-command-secret-0123456789abcdef';
 
 const registry = require(path.join(__dirname, '..', 'lib', 'cli', 'registry.js'));
 const cliStore = require(path.join(__dirname, '..', 'lib', 'cli', 'store.js'));
@@ -135,8 +137,26 @@ function main() {
     ok('创建版本成功', !!vres.record);
     version = vres.record;
     ok('版本带 argvSig', typeof version.argvSig === 'string' && version.argvSig.length === 64);
-    ok('argvSig 验签通过', registry.verifyArgvSig(version.id, version.argv, version.argvSig) === true);
-    ok('篡改 argv 后验签失败', registry.verifyArgvSig(version.id, [...version.argv, 'evil'], version.argvSig) === false);
+    // ADR-6：6 个字段全部入签 → 验签必须回传同样的 extras。
+    const sigExtras = {
+      runtime: version.runtime,
+      imageRef: version.imageRef,
+      env: undefined,
+      egressAllowlist: version.egressAllowlist
+    };
+    ok('argvSig 验签通过（6 字段口径）',
+      registry.verifyArgvSig(version.id, version.argv, version.argvSig, sigExtras) === true);
+    ok('篡改 argv 后验签失败',
+      registry.verifyArgvSig(version.id, [...version.argv, 'evil'], version.argvSig, sigExtras) === false);
+    ok('篡改 imageRef 后验签失败',
+      registry.verifyArgvSig(version.id, version.argv, version.argvSig,
+        Object.assign({}, sigExtras, { imageRef: 'registry.internal/other@sha256:' + 'd'.repeat(64) })) === false);
+    ok('篡改 egressAllowlist 后验签失败',
+      registry.verifyArgvSig(version.id, version.argv, version.argvSig,
+        Object.assign({}, sigExtras, { egressAllowlist: ['evil.example.com'] })) === false);
+    ok('篡改 runtime 后验签失败',
+      registry.verifyArgvSig(version.id, version.argv, version.argvSig,
+        Object.assign({}, sigExtras, { runtime: 'node20' })) === false);
 
     // 未 READY 时不可设为活动版本
     const s1 = registry.setActiveVersion(OWNER_A, serverA.id, version.id);
@@ -168,6 +188,20 @@ function main() {
 
     const i3 = registry.createInstance(OWNER_A, serverA.id, version.id, { idempotencyKey: 'prov-2' });
     ok('不同幂等键创建新实例', i3.record.id !== i1.record.id);
+
+    // P2-2：缺省幂等键必须对齐契约 §8 格式 `prov-<serverId>-<versionId>-<n>`
+    // （n = 该 (serverId, versionId) 下已有实例数 → 新实例取下一个可用序号）
+    const existing = registry.listInstances(OWNER_A, serverA.id).length;
+    const def1 = registry.createInstance(OWNER_A, serverA.id, version.id, {});
+    ok('缺省幂等键符合契约格式 prov-<serverId>-<versionId>-<n>',
+      def1.record.idempotencyKey === `prov-${serverA.id}-${version.id}-${existing}`,
+      def1.record.idempotencyKey);
+    const def2 = registry.createInstance(OWNER_A, serverA.id, version.id, {});
+    ok('第二个缺省实例序号递增',
+      def2.record.idempotencyKey === `prov-${serverA.id}-${version.id}-${existing + 1}`,
+      def2.record.idempotencyKey);
+    ok('缺省幂等键创建的实例互不相同', def1.record.id !== def2.record.id);
+    ok('缺省幂等键实例均已落盘', registry.listInstances(OWNER_A, serverA.id).length === existing + 2);
 
     // 实例状态机
     const bad = registry.transitionInstance(OWNER_A, i1.record.id, 'RUNNING', { runtimeInstanceId: 'rt-1' });

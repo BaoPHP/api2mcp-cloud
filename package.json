@@ -23,7 +23,10 @@
     "test:cli-secrets": "node test/cli-secrets.js",
     "test:cli-verification": "node test/cli-verification.js",
     "test:cli-runtime": "node test/cli-runtime-client.js",
-    "test:cli": "node test/cli-store.js && node test/cli-registry.js && node test/cli-quota.js && node test/cli-secrets.js && node test/cli-runtime-client.js && node test/cli-verification.js"
+    "test:cli": "node test/cli-store.js && node test/cli-registry.js && node test/cli-quota.js && node test/cli-secrets.js && node test/cli-runtime-client.js && node test/cli-bridge.js && node test/cli-e2e.js && node test/cli-guard.js && node test/cli-verification.js",
+    "test:cli-bridge": "node test/cli-bridge.js",
+    "test:cli-e2e": "node test/cli-e2e.js",
+    "test:cli-guard": "node test/cli-guard.js"
   },
   "license": "MIT",
   "engines": {

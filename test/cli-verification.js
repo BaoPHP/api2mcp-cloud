@@ -213,6 +213,58 @@ function A2() {
   })();
   ok('【红线】二次脱敏不产生额外字符增长', growth === 0, '二次脱敏后长度增加 ' + growth + ' 字符');
 
+  // --- 回归守卫：JSON 多字段形态（引号分支 + 前瞻互相打架导致整条漏网）---
+  // {"api_key":"sec","other":"keep"} —— 值后面跟的是 ,other= 而不是行尾，
+  // 引号分支的前瞻（要求「下一个 key=value 赋值或行尾」）匹配不上 → 回退裸值分支，
+  // 裸值分支首字符又不能是引号 → 整条漏网，明文原样保留。
+  const jsonLeakCases = [
+    '{"api_key":"mySecretValue123","other":"keep"}',
+    '{"password":"mySecretValue123","x":1}',
+    '{"token":"mySecretValue123","x":1}',
+    '{"a":1,"api_key":"mySecretValue123","b":2}'
+  ];
+  const jsonLeaked = jsonLeakCases.filter(s => redact.redact(s).includes('mySecretValue123'));
+  ok('【红线】redact 对 JSON 多字段形态也脱敏（值后跟其它字段时不得漏网）',
+    jsonLeaked.length === 0,
+    jsonLeaked.map(s => s + ' -> ' + redact.redact(s)).join(' ;; '));
+
+  // 单字段 JSON 是好的，但多字段漏 —— 两者一起钉住，防止修多字段时破坏单字段
+  ok('【红线】redact 对 JSON 单字段形态脱敏',
+    redact.redact('{"api_key":"mySecretValue123"}').includes('[REDACTED]'),
+    redact.redact('{"api_key":"mySecretValue123"}'));
+  ok('【红线】redact 脱敏后 JSON 仍可 JSON.parse',
+    (() => { try { JSON.parse(redact.redact('{"api_key":"mySecretValue123","other":"keep"}')); return true; } catch { return false; } })(),
+    redact.redact('{"api_key":"mySecretValue123","other":"keep"}'));
+
+  // --- 回归守卫：JSON 片段【后面还有尾随文本】的形态 ---
+  // 引号分支的前瞻要求「下一个赋值 / 换行 / 行尾」。当 JSON 片段后面还跟着
+  // 普通文本（如日志后缀 " failed"、访问日志的 " 500"）时，前瞻全部落空 →
+  // 回退裸值分支（首字符不能是引号）→ 也失败 → 整条漏网。
+  const jsonTailCases = [
+    'Error: cfg {"api_key":"mySecretValue123"} failed',
+    'prefix {"api_key":"mySecretValue123"} suffix',
+    '{"api_key":"mySecretValue123"} trailing',
+    'GET /x {"api_key":"mySecretValue123"} 500',
+    '{"api_key":"mySecretValue123"} other=keepme'
+  ];
+  const jsonTailLeaked = jsonTailCases.filter(s => redact.redact(s).includes('mySecretValue123'));
+  ok('【红线】redact 对 JSON 片段 + 尾随文本的形态也脱敏',
+    jsonTailLeaked.length === 0,
+    jsonTailLeaked.map(s => s + ' -> ' + redact.redact(s)).join(' ;; '));
+
+  // --- 回归守卫：哨兵字符不得残留到输出/落盘 ---
+  ok('【红线】redact 输出无内部哨兵残留',
+    !/[\uE000-\uF8FF]/.test(redact.redact('token=abc, other=keepme')) &&
+    !/[\uE000-\uF8FF]/.test(redact.redact('Error: token=sk-Secret0123456789abcdef')));
+  ok('【红线】redact 连续 3 轮结果稳定',
+    redact.redact(redact.redact(redact.redact('token=abc, other=keepme'))) ===
+    redact.redact('token=abc, other=keepme'));
+
+  // --- 回归守卫：过度脱敏不得吃掉相邻的非敏感赋值 ---
+  ok('【红线】相邻非敏感赋值被保留（过度脱敏防护）',
+    redact.redact('token=abc, other=keepme') === 'token=[REDACTED], other=keepme',
+    redact.redact('token=abc, other=keepme'));
+
   // hint 不得可还原短密钥（长度 <= 8 时 hint = 前4 + 掩码 + 后2 → 全值可还原）。
   const shortVal = 'abcdefgh';
   const short = secrets.create(OWNER_A, 'srv_qa', 'SHORT1', shortVal, 'service');
@@ -269,6 +321,31 @@ function A2() {
   const again = registry.instancePublicView(registry.getInstance(OWNER_A, inst2.record.id)).stderrTail;
   ok('【红线】stderrTail 反复读取长度稳定（双过 redact 不累积增长）',
     again.length === beforeLen, '第一次 ' + beforeLen + ' → 第二次 ' + again.length);
+
+  // --- 回归守卫：stderrTail 里的 JSON 形态密钥也必须脱敏 ---
+  const JSON_SEC = 'myJsonSecretValue123';
+  const jsonPayload = 'Error: config {"api_key":"' + JSON_SEC + '","host":"x"}';
+  registry.transitionInstance(OWNER_A, inst2.record.id, 'FAILED', { stderrTail: jsonPayload });
+  const instView3 = registry.instancePublicView(registry.getInstance(OWNER_A, inst2.record.id));
+  ok('【红线】stderrTail 中 JSON 形态的密钥也被脱敏',
+    !instView3.stderrTail.includes(JSON_SEC), instView3.stderrTail);
+  const instRaw2 = fs.readFileSync(path.join(cliStore.CLI_DIR, 'instances.json'), 'utf8');
+  ok('【红线】instances.json 不含 JSON 形态的密钥明文', !instRaw2.includes(JSON_SEC));
+
+  // --- 回归守卫：落盘内容不得含内部哨兵字符（不可见字符污染）---
+  ok('【红线】instances.json 不含内部哨兵字符（私用区码点）',
+    !/[\uE000-\uF8FF]/.test(instRaw2));
+
+  // --- 回归守卫：stderrTail 里的 JSON + 尾随文本也必须脱敏 ---
+  const JSON_TAIL_SEC = 'myJsonTailSecret456';
+  registry.transitionInstance(OWNER_A, inst2.record.id, 'FAILED', {
+    stderrTail: 'Error: cfg {"api_key":"' + JSON_TAIL_SEC + '"} failed'
+  });
+  const instView4 = registry.instancePublicView(registry.getInstance(OWNER_A, inst2.record.id));
+  ok('【红线】stderrTail 中 JSON + 尾随文本的密钥也被脱敏',
+    !instView4.stderrTail.includes(JSON_TAIL_SEC), instView4.stderrTail);
+  const instRaw3 = fs.readFileSync(path.join(cliStore.CLI_DIR, 'instances.json'), 'utf8');
+  ok('【红线】instances.json 不含 JSON + 尾随文本形态的密钥明文', !instRaw3.includes(JSON_TAIL_SEC));
 }
 
 function A3() {
@@ -826,6 +903,45 @@ async function B9b() {
   ok('provision 透传 Idempotency-Key', seen.some(s => s.idem === 'prov-srv-v-1'));
   ok('provision 携带 X-A2M-Signature 头', seen.some(s => !!s.sig));
 
+  // --- 幂等键【行为断言】（契约 §3.0.1 权威定义）---
+  // 断言捕获真实发出的 Idempotency-Key 头，而不是读源码字符串 ——
+  // 注释改成契约格式但代码没改时，静态扫描会误判为「已对齐」。
+  {
+    const SRV = 'srv_' + 'a'.repeat(18);
+    const INST = 'i_' + 'b'.repeat(18);
+    const VER = 'v_' + 'c'.repeat(18);
+
+    // ① provision 键必须带 -<n> 后缀（契约 §3.0.1 硬规则 2）
+    await client.provision({ instanceId: INST }, `prov-${SRV}-${VER}-0`);
+    const provKey = seen[seen.length - 1].idem;
+    ok('prov 键格式合规（prov-<serverId>-<versionId>-<n>）',
+      /^prov-[A-Za-z0-9_]+-v_[0-9a-f]{18}-\d+$/.test(provKey), '实际=' + provKey);
+    ok('prov 键含 -0 后缀（不可省，否则同版本无法建第二个实例）',
+      /-\d+$/.test(provKey), '实际=' + provKey);
+
+    // ② release 键必须含【控制面】serverId 与 instanceId，不得用 runtimeInstanceId
+    await client.release(INST, null, SRV);
+    const relKey = seen[seen.length - 1].idem;
+    ok('rel 键格式合规（rel-<serverId>-<instanceId>）',
+      /^rel-[A-Za-z0-9_]+-i_[0-9a-f]{18}$/.test(relKey), '实际=' + relKey);
+    ok('rel 键不得含 runtimeInstanceId（rt- 前缀）',
+      !relKey.includes('rt-'), '实际=' + relKey);
+
+    // ③ release 缺 serverId 时必须抛错，不能静默降级成 rel-<runtimeInstanceId>
+    let threw = false;
+    try { await client.release('rt-' + 'd'.repeat(18)); } catch (e) { threw = true; }
+    ok('release 缺 serverId 时抛错（不得静默降级）', threw,
+      '实际键=' + seen[seen.length - 1].idem + ' ← 静默降级会绕过格式校验混进运行面');
+
+    // ④ restart 键必须含控制面 instanceId，不得用 runtimeInstanceId
+    await client.restart(INST, 'manual');
+    const rstKey = seen[seen.length - 1].idem;
+    ok('rst 键格式合规（rst-<instanceId>-<reason>）',
+      /^rst-i_[0-9a-f]{18}-[a-z_]+$/.test(rstKey), '实际=' + rstKey);
+    ok('rst 键不得含 runtimeInstanceId（rt- 前缀）',
+      !rstKey.includes('rt-'), '实际=' + rstKey);
+  }
+
   const e1 = await client.request('GET', '/rt/err');
   ok('ok:false 包络归一为 RATE_LIMITED', e1.ok === false && e1.error.code === 'RATE_LIMITED', JSON.stringify(e1.error));
   ok('归一后 httpStatus = 429', e1.error.httpStatus === 429);
@@ -882,16 +998,18 @@ function D12() {
   const missing = endpoints.filter(([m, p]) => !src.includes(p.replace(':id', '')) && !src.includes(p));
   ok('runtime-client 覆盖契约 §3 全部 8 个端点', missing.length === 0, missing.map(x => x[1]).join(','));
 
-  // 幂等键格式：契约 §8 规定
-  ok('契约 §8 幂等键：provision = prov-<serverId>-<versionId>-<n>',
+  // 幂等键格式：契约 §3.0.1（权威定义）+ 架构 §8。
+  // ⚠️ **行为断言，不扫源码字符串** —— 注释改成契约格式但代码没改，会让静态扫描误判为「已对齐」。
+  ok('契约 §3.0.1 幂等键：provision = prov-<serverId>-<versionId>-<n>',
     doc.includes('prov-<serverId>-<versionId>-<n>'));
-  const regSrc = fs.readFileSync(path.join(ROOT, 'lib', 'cli', 'registry.js'), 'utf8');
-  ok('registry 默认幂等键为 prov-<serverId>-<versionId>（与契约 §8 少一个 -<n>）',
-    regSrc.includes('`prov-${serverId}-${versionId}`'));
-  ok('runtime-client.release 幂等键为 rel-<runtimeInstanceId>（契约 §8 规定 rel-<serverId>-<instanceId>）',
-    src.includes('`rel-${runtimeInstanceId}`'));
-  ok('runtime-client.restart 幂等键为 rst-<id>-<reason>（与契约 §8 一致）',
-    src.includes('`rst-${runtimeInstanceId}-'));
+  ok('契约 §3.0.1 幂等键：release = rel-<serverId>-<instanceId>',
+    doc.includes('rel-<serverId>-<instanceId>'));
+  ok('契约 §3.0.1 幂等键：restart = rst-<instanceId>-<reason>',
+    doc.includes('rst-<instanceId>-<reason>'));
+  ok('契约 §3.0.1 明示「instanceId 是控制面的 i_ + 18 hex，不是 runtimeInstanceId」',
+    /不是\s*`?runtimeInstanceId`?/.test(doc) || doc.includes('不是 `runtimeInstanceId`') ||
+    // 契约文档若采用「实现口径说明」的写法，也必须点名 runtimeInstanceId 不可用
+    (doc.includes('rel-<serverId>-<instanceId>') && doc.includes('runtimeInstanceId')));
 
   // 签名 canonical：契约 §1.1
   ok('契约 §1.1 canonical = METHOD\\nPATH\\nTIMESTAMP\\nNONCE\\nsha256(body)',
@@ -904,9 +1022,14 @@ function D12() {
     signSrc.includes('h.update(String(nonce))') &&
     signSrc.includes('h.update(bodyDigest(body))'));
 
-  // 契约说 PATH 不含 query，但实现把 query 计入 reqPath —— 文档已在 §1.1 注明，但与签名章节自相矛盾
-  ok('契约 §1.1 同时写了「PATH 不含 query」与「控制面把 query 计入 reqPath」（文档内部矛盾，实现按后者）',
-    doc.includes('PATH') && doc.includes('不含 query') && doc.includes('query 计入'));
+  // 契约 §1.1 的 PATH 口径：原先写「只含 path，不含 query」又写「query 计入 reqPath」，自相矛盾；
+  // 现已统一为「PATH 取完整的 request-target（path + query）」，与实现一致。
+  ok('契约 §1.1 的 PATH 口径已统一为「完整 request-target」（与实现一致，不再自相矛盾）',
+    doc.includes('request-target') && !doc.includes('不含 query') &&
+    /PATH`?\s*(取|用)/.test(doc.replace(/`/g, '')) ,
+    '契约未同时含 request-target 口径说明，或仍残留「不含 query」的旧表述');
+  ok('契约 §1.1 明确要求运行面按完整 request-target 计算签名',
+    doc.includes('运行面') && doc.includes('request-target'));
 
   // 错误码表一致
   const docCodes = (doc.match(/`(INVALID_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|INSTANCE_EXISTS|CONCURRENCY_LIMITED|QUOTA_EXCEEDED|RATE_LIMITED|TIMEOUT|INVOKE_TIMEOUT|INVOKE_FAILED|SANDBOX_VIOLATION|BUILD_FAILED|UPSTREAM_UNAVAILABLE)`/g) || [])

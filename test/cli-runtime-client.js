@@ -148,6 +148,72 @@ async function main() {
       JSON.stringify(raced2 && raced2.error));
   }
 
+  // ------------------------------------------------------------------
+  // 4) F2：错型入参必须抛错（静默字符串化会污染运行面幂等去重）
+  // ------------------------------------------------------------------
+  {
+    const SRV = 'srv_' + '1'.repeat(18);
+    const INST = 'i_' + 'a'.repeat(18);
+    const RT = 'rt_' + 'e'.repeat(18);
+
+    // ① 对象误传给位置式第三参 serverId → 抛错（不得字符串化）
+    let threw = false;
+    try { await client.release('i_x', 30, { bad: 'object' }); } catch (e) { threw = true; }
+    ok('release 对象误传给 serverId → 抛错', threw === true);
+
+    // ② 对象作为 instanceId（三元组位置）→ 抛错
+    threw = false;
+    try { await client.release({ bad: 'object' }, 30); } catch (e) { threw = true; }
+    ok('release 三元组缺字段 → 抛错', threw === true);
+
+    // ③ 数字误传为 instanceId → 抛错
+    threw = false;
+    try { await client.release(12345, 30, SRV); } catch (e) { threw = true; }
+    ok('release 数字 instanceId → 抛错', threw === true);
+
+    // ④ graceSec 错型（对象）→ 抛错
+    threw = false;
+    try { await client.release(INST, { grace: 1 }, SRV); } catch (e) { threw = true; }
+    ok('release graceSec 对象 → 抛错', threw === true);
+
+    // ⑤ restart 同样校验
+    threw = false;
+    try { await client.restart({ bad: 1 }, 'manual'); } catch (e) { threw = true; }
+    ok('restart 三元组缺字段 → 抛错', threw === true);
+    threw = false;
+    try { await client.restart(42, 'manual'); } catch (e) { threw = true; }
+    ok('restart 数字 instanceId → 抛错', threw === true);
+
+    // ⑥ `rel-[object Object]` 形态永不出现（捕获真实请求头）
+    const seenKeys = [];
+    const cap = http.createServer((req, res) => {
+      seenKeys.push(req.headers['idempotency-key'] || '');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise(r => cap.listen(0, '127.0.0.1', r));
+    const capClient = new rt.RuntimeClient({
+      baseUrl: 'http://127.0.0.1:' + cap.address().port,
+      sharedSecret: SECRET, timeoutMs: 3000, retries: 0
+    });
+    let threwA = false, threwB = false;
+    try { await capClient.release('i_x', 30, { bad: 'object' }); } catch (e) { threwA = true; }
+    try { await capClient.restart({ bad: 1 }, 'manual'); } catch (e) { threwB = true; }
+    // 正确用法：键必须符合契约格式
+    await capClient.release({ serverId: SRV, instanceId: INST, runtimeInstanceId: RT }, 10);
+    await capClient.restart({ instanceId: INST, runtimeInstanceId: RT }, 'manual');
+    ok('错型入参两次调用均抛错', threwA === true && threwB === true);
+    ok('捕获的幂等键中无 [object Object]',
+      seenKeys.every(k => !k.includes('[object Object]')), JSON.stringify(seenKeys));
+    ok('正确用法的 rel 键符合契约格式', /^rel-[A-Za-z0-9_]+-i_[0-9a-f]+$/.test(seenKeys[0] || ''),
+      String(seenKeys[0]));
+    ok('正确用法的 rst 键符合契约格式', /^rst-i_[0-9a-f]+-[a-z_]+$/.test(seenKeys[1] || ''),
+      String(seenKeys[1]));
+    ok('rel 键不含 rt- 前缀（runtimeInstanceId 不得进幂等键）',
+      seenKeys.every(k => !k.startsWith('rel-rt')), JSON.stringify(seenKeys));
+    await new Promise(r => { cap.close(r); if (cap.closeAllConnections) cap.closeAllConnections(); });
+  }
+
   await new Promise(r => { srv.close(r); if (srv.closeAllConnections) srv.closeAllConnections(); });
 
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');

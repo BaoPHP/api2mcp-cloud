@@ -52,7 +52,10 @@ X-A2M-Signature = HMAC-SHA256(sharedSecret, canonical)   // hex 小写
 ```
 
 要点：
-- `METHOD` 大写；`PATH` **只含 path，不含 query**（query 单独算在 path 里由控制面拼接，控制面侧 `sign()` 收到的就是完整 path+query，控制面与运行面必须采用同一口径 —— 当前控制面实现把 query 计入 `reqPath`，**运行面请按收到的完整 request-target 计算**）。
+- `METHOD` 大写。
+- `PATH` 取**完整的 request-target**（path + query，如 `/rt/instances/i_abc/logs?cursor=1200&limit=200`）。
+  控制面实现把 query 一并计入 `reqPath` 并参与签名 → **运行面必须按收到的完整 request-target 计算**，
+  否则签名校验必然失败。两侧口径必须一致。
 - `sha256hex(body)`：body 为空时是空串的 sha256（`e3b0c442...`）。
 - 校验失败一律返回 `401 UNAUTHORIZED`，**不要**在 message 中回显期望签名。
 
@@ -85,6 +88,35 @@ X-A2M-Signature = HMAC-SHA256(sharedSecret, canonical)   // hex 小写
 | `BUILD_FAILED` | 200 + `ok:false` | 构建失败 | 否 |
 | `UPSTREAM_UNAVAILABLE` | 503 | 运行面整体不可用 | 是 |
 | `RESPONSE_TOO_LARGE` | 502 | **控制面本地错误**：运行面响应体超过 4MB 上限 | 否 |
+
+### 2.1 `QUOTA_EXCEEDED` 的结构（P2-1）
+
+控制面向客户端返回配额超限时，**错误体形状**为（与既有 spec 模式同构）：
+
+```json
+{
+  "error": "QUOTA_EXCEEDED",
+  "message": "本月运行时长额度（600 容器秒）已用完。升级计划以解锁更多额度。",
+  "metric": "containerSeconds",
+  "used": 612,
+  "limit": 600,
+  "resetPolicy": "每月 1 日重置",
+  "plan": "free"
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `error` | string | 恒为 `"QUOTA_EXCEEDED"` |
+| `message` | string | 面向用户的中文提示 |
+| `metric` | string | 超限口径：`calls` / `containerSeconds` / `egressBytes` / `instances` |
+| `used` | number | 本月已用量 |
+| `limit` | number | 当前套餐该口径的限额 |
+| `resetPolicy` | string | 恒为 `"每月 1 日重置"` |
+| `plan` | string | **当前套餐 id**：`free` / `pro` / `team` / `enterprise` |
+
+> `metric` 与 `plan` 是 CLI 模式在 spec 模式同构结构上的**新增字段**（spec 模式无套餐概念）。
+> `plan` 让前端能直接渲染「升级到 Pro 可解锁更多额度」这类引导，而不必再查一次套餐表。
 
 ---
 
@@ -441,13 +473,20 @@ interface EgressMeter {
 | restart | `rst-<instanceId>-<reason>` |
 | build | `bld-<versionId>-<n>` |
 
+> **实现口径说明（P2-2）**：控制面 `lib/cli/registry.js` 的 `createInstance()` 缺省生成
+> `prov-<serverId>-<versionId>-<n>`，其中 `n` = 该 `(serverId, versionId)` 下**已有实例数**
+> （即下一个可用序号），因此同一服务同一版本可并存多个实例，且键不撞。
+> `lib/cli/runtime-client.js` 的 `release()` 生成 `rel-<serverId>-<instanceId>`；
+> 未传 `serverId` 时退化为 `rel-<runtimeInstanceId>`（此时 path 里已含实例 id，
+> 仍满足运行面「按 `(key, path)` 去重 24h」的语义）。
+
 ---
 
 ## 9. 联调自检清单（运行面交付前请逐条自测）
 
 1. 无 `X-A2M-Signature` 的请求 → `401 UNAUTHORIZED`。
 2. 签名正确但时间戳偏差 > 300s → `401 UNAUTHORIZED`。
-3. 60s 内重复同一 nonce → `401 UNAUTHORIZED`。
+3. **600s** 内重复同一 nonce → `401 UNAUTHORIZED`（nonce 去重窗口 = §1.1 的 600s，与签名时间戳偏差窗口 ±300s 配套）。
 4. 同 `Idempotency-Key` 重复 provision → 返回 **200 + 相同 body**，且**只创建了一个实例**。
 5. `command.sig` 被篡改 → `403 FORBIDDEN`，且**没有执行任何东西**。
 6. `imageRef` 使用 `latest` 或无 digest → `400 INVALID_REQUEST`。

@@ -1169,6 +1169,196 @@ function serveStatic(res, pathname) {
 // 路由
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// CLI 域路由（/cli/* 与 /api/cli/* 两组路径）
+//
+// 铁律：
+//   - **只新增路由，不改既有分支**（零回归）；
+//   - `/api/cli/mcp/:slug` 别名必须挂（WorkBuddy Sites 网关会剥离
+//     Authorization / X-Api-Key，只透传自定义头 → 走 /api 常规通道可靠透传）；
+//   - 控制面**不执行任何用户代码**：本段只做 HTTP → JSON-RPC 转发，
+//     用户进程只存在于运行面进程内。
+// ---------------------------------------------------------------------------
+
+const cliRegistry = require('./lib/cli/registry');
+const cliQuota = require('./lib/cli/quota');
+const cliSecrets = require('./lib/cli/secrets');
+const cliPreflight = require('./lib/cli/preflight');
+const cliBridge = require('./lib/cli/bridge');
+const cliRuntimeClient = require('./lib/cli/runtime-client');
+
+// 运行面客户端（懒加载，避免未配置时影响启动）。
+let cliRuntime = null;
+function getCliRuntime() {
+  if (cliRuntime) return cliRuntime;
+  cliRuntime = new cliRuntimeClient.RuntimeClient({
+    baseUrl: process.env.A2M_RUNTIME_BASE_URL || '',
+    sharedSecret: process.env.A2M_RUNTIME_SHARED_SECRET || ''
+  });
+  return cliRuntime;
+}
+
+// MCP 桥接（懒加载）。
+let cliBridgeInstance = null;
+function getCliBridge() {
+  if (cliBridgeInstance) return cliBridgeInstance;
+  const allowedOrigins = String(process.env.A2M_CLI_ALLOWED_ORIGINS || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  cliBridgeInstance = new cliBridge.Bridge({
+    runtimeClient: getCliRuntime(),
+    allowedOrigins
+  });
+  return cliBridgeInstance;
+}
+
+// CLI 域的 ownerHash（登录态优先，其次 X-Owner-Key）。
+function cliOwnerHash(req) {
+  const session = auth.resolveSession(req);
+  if (session) return session.ownerHash;
+  const key = req.headers['x-owner-key'];
+  if (!key) return null;
+  return crypto.createHash('sha256').update(String(key)).digest('hex');
+}
+
+// CLI MCP 端点：POST / GET / DELETE。
+async function apiCliMcpEndpoint(req, res, slug) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+
+  const bridge = getCliBridge();
+  const accept = req.headers.accept || '';
+  const origin = req.headers.origin || '';
+  const protocolVersion = req.headers['mcp-protocol-version'] || '';
+  const sessionId = req.headers['mcp-session-id'] || '';
+
+  if (req.method === 'POST') {
+    let body;
+    try { body = await readJson(req); }
+    catch (e) { return json(res, 400, { error: e.message }); }
+    const result = await bridge.handlePost(req, res, slug, {
+      ownerHash: oh, body, accept, origin, protocolVersion, sessionId
+    });
+    if (result.status === 202) {
+      res.writeHead(202, Object.assign({ 'Cache-Control': 'no-store' }, result.headers || {}));
+      return res.end();
+    }
+    return json(res, result.status, result.body, result.headers);
+  }
+  if (req.method === 'GET') {
+    const result = bridge.handleGet(req, res, slug, { ownerHash: oh, accept, origin, sessionId });
+    return json(res, result.status, result.body);
+  }
+  if (req.method === 'DELETE') {
+    const result = bridge.handleDelete(req, res, slug, { ownerHash: oh, sessionId });
+    return json(res, result.status, result.body);
+  }
+  return json(res, 405, { error: 'Method Not Allowed' });
+}
+
+// CLI 管理 API。
+async function apiCliList(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  const list = cliRegistry.listServers(oh).map(s => cliRegistry.publicView(s));
+  return json(res, 200, { ok: true, servers: list });
+}
+
+async function apiCliCreate(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  let body;
+  try { body = await readJson(req); }
+  catch (e) { return json(res, 400, { error: e.message }); }
+  const consent = body.consent || {};
+  if (!consent.accepted) {
+    return json(res, 400, { error: '必须先接受托管条款（consent.accepted = true）', code: 'CONSENT_REQUIRED' });
+  }
+  // 预检（不改变状态）。
+  const pre = cliPreflight.preflight({ ownerHash: oh, config: body.config || body, planId: body.planId });
+  if (!pre.ok) {
+    return json(res, 400, { error: '预检未通过', code: 'PREFLIGHT_FAILED', preflight: pre });
+  }
+  const created = cliRegistry.createServer(oh, body.config || body, consent);
+  if (created.error) return json(res, 400, { error: created.error });
+  return json(res, 201, {
+    ok: true,
+    server: cliRegistry.publicView(created.record),
+    apiKey: created.apiKeyPlain,      // 明文仅此一次可见
+    preflight: pre
+  });
+}
+
+async function apiCliPreflight(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  let body;
+  try { body = await readJson(req); }
+  catch (e) { return json(res, 400, { error: e.message }); }
+  const pre = cliPreflight.preflight({ ownerHash: oh, config: body.config || body, planId: body.planId });
+  return json(res, 200, { ok: true, preflight: pre });
+}
+
+async function apiCliGet(req, res, id) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  const server = cliRegistry.getServer(oh, id);
+  if (!server) return json(res, 404, { error: '服务不存在' });
+  const versions = cliRegistry.listVersions(oh, id).map(v => ({
+    id: v.id, state: v.state, createdAt: v.createdAt, runtime: v.runtime,
+    imageRef: v.imageRef, toolCount: v.toolCount
+  }));
+  const instances = cliRegistry.listInstances(oh, id).map(i => cliRegistry.instancePublicView(i));
+  return json(res, 200, { ok: true, server: cliRegistry.publicView(server), versions, instances });
+}
+
+async function apiCliDelete(req, res, id) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  const ok = cliRegistry.deleteServer(oh, id);
+  if (!ok) return json(res, 404, { error: '服务不存在' });
+  return json(res, 200, { ok: true });
+}
+
+async function apiCliUsage(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  const usageMod = require('./lib/cli/usage');
+  const month = require('./lib/cli/usage').currentMonth();
+  const current = usageMod.ownerMonthUsage(oh, month);
+  const plan = cliQuota.getPlan(req.query && req.query.get('plan'));
+  return json(res, 200, {
+    ok: true,
+    month,
+    plan: plan.id,
+    usage: current,
+    limits: {
+      calls: plan.callsPerMonth,
+      containerSeconds: plan.containerSecondsPerMonth,
+      egressBytes: plan.egressBytesPerMonth,
+      instances: plan.instances
+    },
+    estimated: true,
+    priceCard: cliQuota.PRICE_CARD
+  });
+}
+
+async function apiCliSecretsCreate(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  let body;
+  try { body = await readJson(req); }
+  catch (e) { return json(res, 400, { error: e.message }); }
+  const created = cliSecrets.create(oh, body.serverId || null, body.name, body.value, body.scope || 'service');
+  if (created.error) return json(res, 400, { error: created.error });
+  return json(res, 201, { ok: true, secret: created.record, value: created.plain });   // 明文仅此一次
+}
+
+async function apiCliSecretsList(req, res) {
+  const oh = cliOwnerHash(req);
+  if (!oh) return json(res, 401, { error: '缺少身份凭证（X-Owner-Key 或登录态）' });
+  return json(res, 200, { ok: true, secrets: cliSecrets.list(oh, req.query && req.query.get('serverId')) });
+}
+
 const server = http.createServer(async (req, res) => {
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -1183,6 +1373,23 @@ const server = http.createServer(async (req, res) => {
     // /mcp 前缀做特殊处理（剥离鉴权头），别名走 /api 常规通道可靠透传。
     const mcpMatch = /^\/(?:api\/)?mcp\/([a-z0-9-]+)\/?$/.exec(p);
     if (mcpMatch) return await handleMcpEndpoint(req, res, mcpMatch[1]);
+
+    // CLI 域路由（/cli/* 与 /api/cli/* 别名）。
+    // MCP 端点单独挂别名：/api/cli/mcp/:slug —— 托管网关会剥离
+    // Authorization / X-Api-Key，/api 前缀走常规通道可靠透传自定义头。
+    const cliMcpMatch = /^\/(?:api\/)?cli\/mcp\/([a-z0-9-]+)\/?$/.exec(p);
+    if (cliMcpMatch) return await apiCliMcpEndpoint(req, res, cliMcpMatch[1]);
+
+    if (p === '/api/cli/servers' && req.method === 'GET') return await apiCliList(req, res);
+    if (p === '/api/cli/servers' && req.method === 'POST') return await apiCliCreate(req, res);
+    if (p === '/api/cli/preflight' && req.method === 'POST') return await apiCliPreflight(req, res);
+    if (p === '/api/cli/usage' && req.method === 'GET') return await apiCliUsage(req, res);
+    if (p === '/api/cli/secrets' && req.method === 'GET') return await apiCliSecretsList(req, res);
+    if (p === '/api/cli/secrets' && req.method === 'POST') return await apiCliSecretsCreate(req, res);
+
+    const cliSvcMatch = /^\/api\/cli\/servers\/([a-zA-Z0-9_-]+)$/.exec(p);
+    if (cliSvcMatch && req.method === 'GET') return await apiCliGet(req, res, cliSvcMatch[1]);
+    if (cliSvcMatch && req.method === 'DELETE') return await apiCliDelete(req, res, cliSvcMatch[1]);
 
     // 账号系统路由
     if (p === '/api/auth/register' && req.method === 'POST') return await apiRegister(req, res);

@@ -118,15 +118,199 @@ function main() {
 
     // JSON 结构不被破坏（脱敏后仍是合法 JSON）
     let jsonOk = true;
-    for (const s of ['{"api_key":"abc123def456"}', '{"token":"abc"}', '{"a":1,"api_key":"k1"}']) {
+    for (const s of ['{"api_key":"abc123def456"}', '{"token":"abc"}', '{"a":1,"api_key":"k1"}',
+      '{"api_key":"mySecretValue123","other":"keep"}', '{"password":"mySecretValue123","x":1}',
+      '{"token":"mySecretValue123","x":1}', '{"a":1,"api_key":"mySecretValue123","b":2}']) {
       try { JSON.parse(redact.redact(s)); } catch { jsonOk = false; console.log('   JSON 被破坏: ' + s + ' -> ' + redact.redact(s)); }
     }
-    ok('JSON 形态脱敏后仍是合法 JSON', jsonOk);
+    ok('JSON 形态脱敏后仍是合法 JSON（含多字段形态）', jsonOk);
+
+    // JSON 多字段形态的密钥必须脱敏（P1-4 回归守卫）
+    {
+      const jsonLeak = [
+        '{"api_key":"mySecretValue123","other":"keep"}',
+        '{"password":"mySecretValue123","x":1}',
+        '{"token":"mySecretValue123","x":1}',
+        '{"a":1,"api_key":"mySecretValue123","b":2}'
+      ];
+      const leaked = jsonLeak.filter(s => redact.redact(s).includes('mySecretValue123'));
+      ok('JSON 多字段形态的密钥全部脱敏',
+        leaked.length === 0,
+        leaked.map(s => s + ' -> ' + redact.redact(s)).join(' ;; '));
+    }
+
+    // JSON 片段 + 尾随文本形态（P1-4 扩展守卫）：日志里 JSON 常只是整行的一部分
+    {
+      const tailLeak = [
+        'Error: cfg {"api_key":"mySecretValue123"} failed',
+        'prefix {"api_key":"mySecretValue123"} suffix',
+        '{"api_key":"mySecretValue123"} trailing',
+        'GET /x {"api_key":"mySecretValue123"} 500',
+        '{"api_key":"mySecretValue123"} other=keepme'
+      ];
+      const leaked = tailLeak.filter(s => redact.redact(s).includes('mySecretValue123'));
+      ok('JSON 片段 + 尾随文本形态的密钥全部脱敏',
+        leaked.length === 0,
+        leaked.map(s => s + ' -> ' + redact.redact(s)).join(' ;; '));
+    }
 
     // 排障上下文不被过度脱敏（相邻的非敏感赋值要保留）
     ok('相邻非敏感赋值保留（过度脱敏防护）',
       redact.redact('token=abc, other=keepme') === 'token=[REDACTED], other=keepme',
       redact.redact('token=abc, other=keepme'));
+  }
+
+  // ------------------------------------------------------------------
+  // 1c) 幂等性：任意输入成立（穷举矩阵 + 随机 fuzz + 哨兵碰撞）
+  // ------------------------------------------------------------------
+  {
+    // (1) 穷举矩阵：10 键名 × 5 分隔符 × 32 取值
+    const keys = ['token', 'password', 'secret', 'api_key', 'apikey', 'access_key',
+      'secret_key', 'private_key', 'credential', 'passwd', 'TOKEN', 'Api_Key'];
+    const seps = ['=', ': ', ':', '= ', ' = '];
+    const vals = [
+      'abcdefghijklmnop', 'ab]cdefghijkl', 'ab}cdefghijkl', 'ab,cdefghijkl',
+      'ab;cdefghijkl', 'ab cdefghijkl', 'ab"cdefghijkl', 'sk-Abc]DEF-GHIJKLMNOPQRST',
+      'sk-abcdefghijklmnopqrstuvwx', 'ghp_' + 'a'.repeat(30), 'AKIA' + 'B'.repeat(16),
+      'xoxb-1234567890-abcdefghij', 'Bearer abcdefghijklmnop', 'ac_' + 'd'.repeat(32),
+      'user@example.com', '192.168.1.10', '[REDACTED]', '[REDACTED_FOO]', '«REDACTED»',
+      'x'.repeat(600), '', '0', 'null', '"quoted"', "'single'", 'a'.repeat(7),
+      '{"api_key":"v","other":"k"}'
+    ];
+    let nonIdem = 0;
+    let combos = 0;
+    for (const k of keys) {
+      for (const sep of seps) {
+        for (const v of vals) {
+          const input = 'pre ' + k + sep + v + ' post';
+          combos++;
+          const p1 = redact.redact(input);
+          const p2 = redact.redact(p1);
+          const p3 = redact.redact(p2);
+          if (p1 !== p2 || p2 !== p3) {
+            nonIdem++;
+            if (nonIdem <= 3) console.log('   非幂等: ' + input + ' -> ' + p1 + ' -> ' + p2);
+          }
+        }
+      }
+    }
+    ok('幂等：穷举矩阵 ' + combos + ' 组合全部满足 redact(redact(x)) === redact(x)', nonIdem === 0);
+
+    // (1b) lead 的 2100 样本矩阵（F1 回归守卫）：10 keys（**含 4 个通用短名**）×
+    //      5 seps × 7 vals × 6 wraps，raw = wrap(key + sep + '"' + val + '"')。
+    //      判定：输出含 val 原文 = 泄漏（红线）。短名 key/auth/pass/pwd 曾整条漏网。
+    {
+      const keys2 = ['key', 'auth', 'pass', 'pwd', 'token', 'password', 'secret',
+        'api_key', 'apikey', 'credential'];
+      const seps2 = ['=', ': ', ':', '= ', ' = '];
+      const vals2 = ['abcdefghijklmnop', 'ab]cdefghijkl', 'ab"cdefghijkl', 'ab,cdefghijkl',
+        'ab;cdefghijkl', 'ab cdefghijkl', 'sk-Abc]DEF-GHIJKLMNOPQRST'];
+      const wraps2 = [
+        s => s,
+        s => 'Error: ' + s,
+        s => 'prefix ' + s + ' suffix',
+        s => '{"x":1,' + s + '}',
+        s => '[' + s + ']',
+        s => 'log ' + s + ' tail'
+      ];
+      let leaks = 0;
+      let nonIdem2 = 0;
+      let sentinelLeak = 0;
+      let matrix2 = 0;
+      for (const k of keys2) {
+        for (const sep of seps2) {
+          for (const v of vals2) {
+            for (const w of wraps2) {
+              const raw = w(k + sep + '"' + v + '"');
+              matrix2++;
+              const p1 = redact.redact(raw);
+              const p2 = redact.redact(p1);
+              if (p1.includes(v)) {
+                leaks++;
+                if (leaks <= 3) console.log('   泄漏: ' + raw + ' -> ' + p1);
+              }
+              if (p1 !== p2) nonIdem2++;
+              if (/[\uE000-\uE001]/.test(p1)) sentinelLeak++;
+            }
+          }
+        }
+      }
+      ok('泄漏：lead 矩阵 ' + matrix2 + ' 样本（含 key/auth/pass/pwd 短名）全部脱敏', leaks === 0);
+      ok('幂等：lead 矩阵 ' + matrix2 + ' 样本全部满足', nonIdem2 === 0);
+      ok('哨兵：lead 矩阵无内部哨兵残留', sentinelLeak === 0);
+      // 真实后缀形态（F1 要求覆盖）
+      {
+        const suffixCases = [
+          'user_password=hunter2hunter2',
+          'db_pass="secret123456"',
+          'auth_header="BearerXyz12345"',
+          'MY_API_KEY=abcdef12345678'
+        ];
+        const leaked = suffixCases.filter(s => /hunter2hunter2|secret123456|BearerXyz12345|abcdef12345678/.test(redact.redact(s)));
+        ok('泄漏：后缀形态（user_password / db_pass / auth_header / 大写）全部脱敏', leaked.length === 0,
+          leaked.join(' ;; '));
+      }
+    }
+
+    // (2) 随机 fuzz：字符集含全部「危险」字符（不含哨兵字符，便于判定残留）
+    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' +
+      '_-=;:,. \t\n"[]{}()<>«»@#$%^&*~|+';
+    const seed = 20261201;
+    let seedState = seed;
+    const rand = () => {
+      // 线性同余伪随机（可复现，避免测试抖动）
+      seedState = (seedState * 1103515245 + 12345) & 0x7fffffff;
+      return seedState / 0x7fffffff;
+    };
+    const kw = ['token', 'password', 'secret', 'api_key', 'credential', 'Bearer',
+      'sk-', 'ghp_', 'AKIA', 'xoxb-', 'ac_', '@', '192.168.'];
+    let fuzzNonIdem = 0;
+    let fuzzSentinel = 0;
+    const FUZZ_N = 5000;
+    for (let i = 0; i < FUZZ_N; i++) {
+      const len = Math.floor(rand() * 70);
+      let s = '';
+      for (let j = 0; j < len; j++) s += alphabet[Math.floor(rand() * alphabet.length)];
+      if (rand() < 0.6) {
+        const k = kw[Math.floor(rand() * kw.length)];
+        const cut = Math.floor(s.length / 2);
+        s = s.slice(0, cut) + k + '=' + s.slice(cut);
+      }
+      const p1 = redact.redact(s);
+      const p2 = redact.redact(p1);
+      if (p1 !== p2) fuzzNonIdem++;
+      if (/[\uE000-\uE001]/.test(p1)) fuzzSentinel++;
+    }
+    ok('幂等：随机 fuzz ' + FUZZ_N + ' 样本全部满足', fuzzNonIdem === 0);
+    ok('随机 fuzz 无内部哨兵残留', fuzzSentinel === 0);
+
+    // (3) 哨兵碰撞：输入自带哨兵字符时不得被误还原成标记
+    {
+      const S = '\uE000';
+      const E = '\uE001';
+      const evil = 'x' + S + '0' + E + 'y';
+      const out = redact.redact(evil);
+      ok('输入自带哨兵字符时原样保留（不被误还原为标记）', out === evil, JSON.stringify(out));
+      ok('输入自带哨兵字符时仍幂等', redact.redact(out) === out);
+    }
+
+    // (4) 标记变体：未知的 [REDACTED_xxx] 也不得造成二次增长
+    {
+      const s = 'Error: token=[REDACTED_FOO]';
+      const p1 = redact.redact(s);
+      const p2 = redact.redact(p1);
+      ok('未知标记变体二次脱敏不增长', p1.length === p2.length, p1 + ' -> ' + p2);
+      ok('未知标记变体二次脱敏结果一致', p1 === p2);
+    }
+
+    // (5) 空值 / 超长值 / 多行
+    {
+      ok('空串脱敏后仍是空串', redact.redact('') === '');
+      ok('超长值脱敏后幂等', redact.redact(redact.redact('token=' + 'x'.repeat(5000))) === redact.redact('token=' + 'x'.repeat(5000)));
+      const multi = 'token=aaaaaaaaaaaaaaaa\npassword=bbbbbbbbbb\nsk-cccccccccccccccc';
+      ok('多行文本脱敏后幂等', redact.redact(redact.redact(multi)) === redact.redact(multi));
+      ok('多行文本每行都脱敏', !redact.redact(multi).includes('aaaaaaaa'), redact.redact(multi));
+    }
   }
 
   // ------------------------------------------------------------------
