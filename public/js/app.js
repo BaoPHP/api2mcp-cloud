@@ -12,8 +12,8 @@ import { loadServices } from './ui/mine-view.js';
 import { loadMarket } from './ui/market-view.js';
 import { openDetail, closeDetail, refreshStats } from './ui/detail-panel.js';
 import { runTest, pickTool, copyFrom } from './ui/tester.js';
-import { initToolListKeyboard } from './ui/tool-list.js';
 import { SECRET_NOTES } from './ui/secret-dialog.js';
+import { confirmDialog } from './ui/confirm-dialog.js';
 import { getChannel } from './core/channel.js';
 import { restoreSessionToken, refreshAccount, renderAccountArea } from './ui/account-dialog.js';
 
@@ -67,7 +67,11 @@ async function registerUpgradeIntent(btn) {
 
 async function togglePublish(id, el) {
   const willPublish = el.dataset.published !== '1';
-  if (!willPublish && !confirm('取消发布？其他人将无法再从市场安装此 Server（已安装的不受影响）。')) return;
+  if (!willPublish && !(await confirmDialog({
+    title: '取消发布',
+    message: '取消后其他人将无法再从市场安装此 Server（已安装的不受影响）。',
+    confirmText: '取消发布'
+  }))) return;
 
   await withButtonLoading(el, willPublish ? '发布中…' : '处理中…', async () => {
     try {
@@ -81,7 +85,11 @@ async function togglePublish(id, el) {
 }
 
 async function removeService(id) {
-  if (!confirm('确定删除这个 MCP Server？此操作不可恢复。')) return;
+  if (!(await confirmDialog({
+    title: '删除 MCP Server',
+    message: '此操作不可恢复，调用统计与配置将一并删除。',
+    confirmText: '删除', danger: true
+  }))) return;
   try {
     await api('/api/services/' + encodeURIComponent(id), 'DELETE');
     closeDetail();
@@ -93,7 +101,11 @@ async function removeService(id) {
 }
 
 async function rotateKey(id) {
-  if (!confirm('重置 API Key？旧的 Key 将立即失效。')) return;
+  if (!(await confirmDialog({
+    title: '重置 API Key',
+    message: '旧 Key 将立即失效，使用旧 Key 的客户端需要更新配置。',
+    confirmText: '重置'
+  }))) return;
   try {
     const data = await api('/api/services/' + encodeURIComponent(id) + '/rotate-key', 'POST');
     // 修复 P-25/P-26：不再手写 execCommand / prompt，统一走 copyWithToast + showSecret。
@@ -216,7 +228,6 @@ function init() {
 
   initGenerateView();
   initDelegation();
-  initToolListKeyboard($('detailHost'));
   initRouter(onTabChange);
 }
 

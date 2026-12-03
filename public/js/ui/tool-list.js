@@ -24,17 +24,6 @@ export function renderToolList(tools, { emptyText = '暂无工具', onPick = fal
   }).join('')}</ul>`;
 }
 
-// 键盘可达：Enter/Space 触发 pick-tool（点击由全局委托处理）。
-export function initToolListKeyboard(root) {
-  if (!root) return;
-  root.addEventListener('keydown', (e) => {
-    const node = e.target.closest('[data-action="pick-tool"]');
-    if (!node || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    node.click();
-  });
-}
-
 // 从 data-tool 读取工具名（值已转义在属性里，dataset 读取时浏览器已解码）。
 export function findToolByName(tools, name) {
   return (tools || []).find((t) => t.name === name) || null;

@@ -228,3 +228,34 @@ table.calls .mono { font-family: var(--mono); }
   font-size: 20px; line-height: 1; cursor: pointer;
 }
 .auth-dialog__close:hover { color: var(--ink); }
+
+/* ---- 确认对话框（替代原生 confirm） ---- */
+.confirm-dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-5);
+  width: 100%;
+  max-width: 400px;
+  box-shadow: var(--shadow-lg);
+}
+.confirm-dialog h3 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-2); }
+.confirm-dialog__msg { font-size: var(--fs-body); color: var(--muted); line-height: 1.6; margin-bottom: var(--sp-4); }
+.confirm-dialog__actions { display: flex; gap: var(--sp-2); justify-content: flex-end; }
+
+/* ---- 服务详情弹窗（替代内联展开） ---- */
+.detail-backdrop { align-items: flex-start; padding-top: 6vh; }
+.detail-modal {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-5);
+  width: 100%;
+  max-width: 760px;
+  max-height: 86vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}
+.detail-modal .detail-panel { background: transparent; border: 0; padding: 0; margin: 0; box-shadow: none; }
+.detail-modal .detail-panel__head { position: sticky; top: 0; background: var(--surface); padding: var(--sp-2) 0; margin-bottom: var(--sp-2); z-index: 1; }
+.detail-modal h3 { margin-top: var(--sp-4); }

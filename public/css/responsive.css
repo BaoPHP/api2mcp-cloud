@@ -21,7 +21,8 @@
   .hero .flow { margin-top: var(--sp-1); }
   .top-right .owner-pill { display: none; }
   .account-email { max-width: 120px; }
-  .auth-dialog { padding: var(--sp-4); }
+  .auth-dialog, .confirm-dialog, .detail-modal { padding: var(--sp-4); }
+  .detail-backdrop { padding-top: var(--sp-3); }
   .tab { padding: var(--sp-2); }
   .card { padding: var(--sp-4); }
   .tester select { min-width: 0; width: 100%; }

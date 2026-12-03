@@ -1,7 +1,7 @@
 // 详情单例面板：同一时刻只有一个 state.detail.id，取代 insertAdjacentHTML 堆叠（P-15）。
 // 保留旧 DOM id 契约，data-detail-id / data-calls-for 用于局部刷新。
 
-import { $, escapeHtml } from '../core/dom.js';
+import { escapeHtml } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { getState, setState } from '../core/store.js';
 import { stateBox } from './states.js';
@@ -24,20 +24,40 @@ export function buildClientConfig(slug, key = '<YOUR_API_KEY>') {
 
 const defaultStats = () => ({ total: 0, success: 0, failed: 0, avgMs: 0, lastCallAt: null, bySource: {}, log: [] });
 
-// 打开详情：单例。重复点击同一 id 不新增节点，只切换 hidden；点击另一个 id 替换内容。
+// 详情以弹窗承载（用户反馈：内联展开打断列表浏览）。单例 backdrop，ESC/遮罩/关闭按钮均可关闭。
+let detailModal = null; // { backdrop, dialog, onKey }
+
+function ensureModal() {
+  if (detailModal) return detailModal.dialog;
+  const backdrop = document.createElement('div');
+  backdrop.className = 'secret-backdrop detail-backdrop';
+  backdrop.setAttribute('role', 'presentation');
+  const dialog = document.createElement('div');
+  dialog.className = 'detail-modal';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  backdrop.appendChild(dialog);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeDetail(); });
+  const onKey = (e) => { if (e.key === 'Escape') closeDetail(); };
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(backdrop);
+  detailModal = { backdrop, dialog, onKey };
+  return dialog;
+}
+
+// 打开详情：单例弹窗。重复点击同一 id 只刷新内容；ESC / 遮罩 / 关闭按钮关闭。
 export async function openDetail(id, { autoFocus = false } = {}) {
-  const container = $('detailHost');
-  if (!container) return;
+  const dialog = ensureModal();
   const prev = getState().detail;
   const same = prev && prev.id === id;
 
   // 单例：仅一个面板节点，存在则复用，绝不 insertAdjacentHTML。
-  let panel = container.querySelector('[data-detail-id]');
+  let panel = dialog.querySelector('[data-detail-id]');
   if (!panel) {
     panel = document.createElement('div');
     panel.className = 'card detail-panel';
     panel.dataset.role = 'detail-panel';
-    container.appendChild(panel);
+    dialog.appendChild(panel);
   }
 
   panel.hidden = false;
@@ -57,7 +77,6 @@ export async function openDetail(id, { autoFocus = false } = {}) {
     };
     setState({ detail, loading: { ...getState().loading, detail: false }, errors: { ...getState().errors, detail: null } });
     renderDetailPanel(panel, detail);
-    if (autoFocus) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     setState({ loading: { ...getState().loading, detail: false }, errors: { ...getState().errors, detail: e.message } });
     panel.innerHTML = stateBox.error('加载详情失败：' + e.message,
@@ -66,8 +85,12 @@ export async function openDetail(id, { autoFocus = false } = {}) {
 }
 
 export function closeDetail() {
-  const container = $('detailHost');
-  if (container) container.replaceChildren();
+  if (detailModal) {
+    const { backdrop, onKey } = detailModal;
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+    detailModal = null;
+  }
   setState({ detail: null });
 }
 
@@ -142,7 +165,7 @@ export async function refreshStats(id) {
     const stats = data.stats || {};
     detail.stats = { ...detail.stats, ...stats };
 
-    const panel = $('detailHost') && $('detailHost').querySelector('[data-detail-id]');
+    const panel = document.querySelector('.detail-backdrop [data-detail-id]');
     if (!panel) return;
     const nums = panel.querySelectorAll('.stat-card .num');
     if (nums.length >= 4) {

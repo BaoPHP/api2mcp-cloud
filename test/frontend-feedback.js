@@ -101,6 +101,23 @@ async function main() {
   ok('引导条样式存在', viewsCss.indexOf('.onboard {') !== -1);
   ok('引导条移动端单列', /\.onboard \{ grid-template-columns: 1fr; \}/.test(respCss));
 
+  // 6) 详情弹窗 + 自定义确认框（替代内联展开与原生 confirm）
+  const detailJs = fs.readFileSync(path.join(root, 'public', 'js', 'ui', 'detail-panel.js'), 'utf8');
+  const appJs = fs.readFileSync(path.join(root, 'public', 'js', 'app.js'), 'utf8');
+  const confirmJs = fs.readFileSync(path.join(root, 'public', 'js', 'ui', 'confirm-dialog.js'), 'utf8');
+  ok('详情改为弹窗承载', detailJs.indexOf('detail-modal') !== -1 && detailJs.indexOf('document.body.appendChild(backdrop)') !== -1);
+  ok('详情支持 ESC/遮罩关闭', detailJs.indexOf("'Escape'") !== -1 && detailJs.indexOf('e.target === backdrop') !== -1);
+  // 业务代码不得调用原生 confirm/prompt/alert（confirm-dialog.js 注释中的文字除外）
+  ok('无原生 confirm/prompt/alert 残留',
+    !/\b(confirm|prompt|alert)\(/.test(appJs) &&
+    !/\b(confirm|prompt|alert)\(/.test(detailJs) &&
+    !/^\s*(?![/*]).*\b(confirm|prompt|alert)\(/m.test(confirmJs));
+  ok('确认框 Promise 化且可取消', confirmJs.indexOf('new Promise') !== -1 && confirmJs.indexOf('resolve(false)') !== -1);
+  ok('确认框危险样式可配', confirmJs.indexOf('danger') !== -1 &&
+    fs.readFileSync(path.join(root, 'public', 'css', 'components.css'), 'utf8').indexOf('.btn--danger') !== -1);
+  ok('app.js 接入 confirmDialog', appJs.indexOf("from './ui/confirm-dialog.js'") !== -1);
+  ok('确认框样式存在', viewsCss.indexOf('.confirm-dialog') !== -1 && viewsCss.indexOf('.detail-modal') !== -1);
+
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
   global.clearTimeout = realClearTimeout;
