@@ -16,6 +16,7 @@ const net = require('net');
 const dns = require('dns').promises;
 const generator = require('./lib/generator');
 const store = require('./lib/store');
+const auth = require('./lib/auth');
 const { createLimiter } = require('./lib/rate-limit');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -79,6 +80,10 @@ async function readJson(req) {
 }
 
 function ownerHashFromReq(req) {
+  // 登录态：身份由账号固定 ownerHash 决定，换浏览器/清 localStorage 都不丢。
+  const session = auth.resolveSession(req);
+  if (session) return session.ownerHash;
+  // 匿名态：维持原有 X-Owner-Key 机制，向后兼容。
   const key = req.headers['x-owner-key'];
   if (!key) return null;
   return crypto.createHash('sha256').update(String(key)).digest('hex');
@@ -111,6 +116,85 @@ const ALLOWED_CLIENT_EVENT_TYPES = new Set(['upgrade_intent', 'landing_visit']);
 const EVENT_RATE_LIMIT = 10;
 const EVENT_RATE_WINDOW_MS = 60 * 1000;
 const eventLimiter = createLimiter({ limit: EVENT_RATE_LIMIT, windowMs: EVENT_RATE_WINDOW_MS });
+
+// ---------------------------------------------------------------------------
+// 账号系统：注册 / 登录 / 登出 / 当前账号
+// 密码 scrypt 加盐哈希；会话 token 只存哈希；cookie 为主、X-Session-Token 兜底。
+// ---------------------------------------------------------------------------
+
+// 登录失败限流：按规范化邮箱分桶，防暴力破解。注册按 owner 维度限流。
+const loginLimiter = createLimiter({ limit: 8, windowMs: 5 * 60 * 1000 });
+const registerLimiter = createLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
+
+function setSessionCookie(res, token, maxAge) {
+  const prev = res.getHeader('Set-Cookie');
+  const cookie = `${auth.SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  res.setHeader('Set-Cookie', prev ? [].concat(prev, cookie) : cookie);
+}
+
+function clearSessionCookie(res) {
+  const cookie = `${auth.SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+  const prev = res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie', prev ? [].concat(prev, cookie) : cookie);
+}
+
+async function apiRegister(req, res) {
+  const anonHash = ownerHashFromReq(req); // 注册前可能已有匿名工作区，用于认领
+  const keyForLimit = anonHash || (req.socket && req.socket.remoteAddress) || 'anon';
+  if (!registerLimiter.allow(keyForLimit)) {
+    return json(res, 429, { error: '注册过于频繁，请稍后再试' });
+  }
+  const body = await readJson(req).catch(() => ({}));
+  // 注册时用匿名 ownerHash 认领已有工作区；无匿名身份则新建随机身份。
+  const result = auth.registerAccount(body.email, body.password, anonHash);
+  if (result.error) return json(res, 400, { error: result.error });
+  const session = auth.createSession(result.account.ownerHash, result.account.id);
+  setSessionCookie(res, session.token, session.maxAge);
+  store.appendEvent({
+    type: 'account_register',
+    ownerHash: result.account.ownerHash,
+    meta: { claimed: !!anonHash }
+  });
+  return json(res, 201, {
+    account: auth.accountPublic(result.account),
+    sessionToken: session.token, // 兜底通道：cookie 被网关剥离时可用 X-Session-Token
+    maxAge: session.maxAge
+  });
+}
+
+async function apiLogin(req, res) {
+  const body = await readJson(req).catch(() => ({}));
+  const email = auth.normalizeEmail(body.email);
+  if (!loginLimiter.allow(email || 'unknown')) {
+    return json(res, 429, { error: '登录尝试过于频繁，请稍后再试' });
+  }
+  const result = auth.loginAccount(body.email, body.password);
+  if (result.error) return json(res, 401, { error: result.error });
+  const session = auth.createSession(result.account.ownerHash, result.account.id);
+  setSessionCookie(res, session.token, session.maxAge);
+  return json(res, 200, {
+    account: auth.accountPublic(result.account),
+    sessionToken: session.token,
+    maxAge: session.maxAge
+  });
+}
+
+async function apiLogout(req, res) {
+  const session = auth.resolveSession(req);
+  if (session) auth.deleteSession(session.token);
+  clearSessionCookie(res);
+  return json(res, 200, { ok: true });
+}
+
+async function apiMe(req, res) {
+  const session = auth.resolveSession(req);
+  if (!session) return json(res, 200, { authenticated: false });
+  const acct = auth.getAccountById(session.accountId);
+  return json(res, 200, {
+    authenticated: true,
+    account: acct ? auth.accountPublic(acct) : null
+  });
+}
 
 async function apiRecordEvent(req, res) {
   const oh = ownerHashFromReq(req);
@@ -886,6 +970,12 @@ const server = http.createServer(async (req, res) => {
     const mcpMatch = /^\/(?:api\/)?mcp\/([a-z0-9-]+)\/?$/.exec(p);
     if (mcpMatch) return await handleMcpEndpoint(req, res, mcpMatch[1]);
 
+    // 账号系统路由
+    if (p === '/api/auth/register' && req.method === 'POST') return await apiRegister(req, res);
+    if (p === '/api/auth/login' && req.method === 'POST') return await apiLogin(req, res);
+    if (p === '/api/auth/logout' && req.method === 'POST') return await apiLogout(req, res);
+    if (p === '/api/auth/me' && req.method === 'GET') return await apiMe(req, res);
+
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
     if (p === '/api/generate' && req.method === 'POST') return await apiGenerate(req, res);
     if (p === '/api/events' && req.method === 'POST') return await apiRecordEvent(req, res);
@@ -955,6 +1045,14 @@ const server = http.createServer(async (req, res) => {
     res.end();
   }
 });
+
+// 首次启动填充官方示例到市场（幂等）。失败不影响服务启动。
+try {
+  const n = store.ensureOfficialSeeds();
+  generator.log(`official seeds ensured: ${n} services`);
+} catch (e) {
+  generator.log(`official seeds skipped: ${e.message}`);
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   generator.log(`api2mcp Cloud listening on http://0.0.0.0:${PORT}`);

@@ -2,6 +2,8 @@
 
 const state = {
   ownerKey: null,
+  account: null,        // { id, email, createdAt } 或 null（未登录）
+  sessionToken: null,   // 会话兜底 token（cookie 被剥离时用 X-Session-Token 头）
   activeTab: 'generate',
   generate: { status: 'idle', result: null, auth: [] }, // idle | loading | success | error
   services: [],

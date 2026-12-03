@@ -84,9 +84,12 @@ async function waitForHealth(url, timeoutMs = 15000) {
     check('A 生成服务 201', gen.status === 201, `status=${gen.status} ${JSON.stringify(gen.data).slice(0, 200)}`);
     const idA = gen.data.service && gen.data.service.id;
 
-    // 未发布时目录为空
+    // 未发布时目录只含官方示例（基线）。官方 seed 让市场天然非空，后续断言改用增量。
     let market = await request(`${BASE}/api/market`, 'GET');
-    check('初始市场目录为空', market.status === 200 && market.data.services.length === 0);
+    const baselineCount = market.data.services.length;
+    check('初始市场仅含官方示例', market.status === 200 && baselineCount >= 3 &&
+      market.data.services.every(s => String(s.slug).startsWith('official-')),
+      'baseline=' + baselineCount);
 
     // A 发布
     const pub = await request(`${BASE}/api/services/${idA}/publish`, {
@@ -96,8 +99,9 @@ async function waitForHealth(url, timeoutMs = 15000) {
 
     // 目录包含该服务
     market = await request(`${BASE}/api/market`, 'GET');
-    check('发布后目录含 1 个服务', market.status === 200 && market.data.services.length === 1);
-    const item = market.data.services[0];
+    check('发布后目录比基线多 1 个', market.status === 200 && market.data.services.length === baselineCount + 1,
+      'count=' + market.data.services.length + ' baseline=' + baselineCount);
+    const item = market.data.services.find(s => s.slug === 'market-api');
     check('目录条目含公开字段 name/slug', item && item.name === 'Market API' && item.slug === 'market-api');
     check('目录条目含 toolNames', item && Array.isArray(item.toolNames) && item.toolNames.length === 1, JSON.stringify(item && item.toolNames));
 
@@ -138,7 +142,8 @@ async function waitForHealth(url, timeoutMs = 15000) {
     });
     check('A 取消发布 200', unpub.status === 200 && unpub.data.service.published === false);
     market = await request(`${BASE}/api/market`, 'GET');
-    check('取消发布后目录为空', market.data.services.length === 0);
+    check('取消发布后目录回到基线', market.data.services.length === baselineCount,
+      'count=' + market.data.services.length + ' baseline=' + baselineCount);
 
     // 取消发布后无法再安装
     const inst2 = await request(`${BASE}/api/market/market-api/install`, {

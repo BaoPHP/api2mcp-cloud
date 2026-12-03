@@ -15,6 +15,7 @@ import { runTest, pickTool, copyFrom } from './ui/tester.js';
 import { initToolListKeyboard } from './ui/tool-list.js';
 import { SECRET_NOTES } from './ui/secret-dialog.js';
 import { getChannel } from './core/channel.js';
+import { restoreSessionToken, refreshAccount, renderAccountArea } from './ui/account-dialog.js';
 
 const OWNER_KEY_STORAGE = 'api2mcp_cloud_owner_key';
 
@@ -206,6 +207,12 @@ function init() {
   setState({ ownerKey: getOwnerKey() });
   const label = $('ownerLabel');
   if (label) label.textContent = '本机工作区已就绪';
+
+  // 账号：恢复兜底 token → 拉取当前账号态 → 渲染账号区。
+  // 登录态下身份由服务端 session 决定，localStorage owner key 仅作匿名兜底。
+  restoreSessionToken();
+  renderAccountArea();
+  refreshAccount().then(renderAccountArea);
 
   initGenerateView();
   initDelegation();
