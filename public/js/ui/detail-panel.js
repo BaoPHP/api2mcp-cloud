@@ -110,6 +110,7 @@ function renderDetailPanel(panel, detail) {
     ${authHtml}
     <div class="field" style="margin-top:18px">
       <label>AI 客户端配置</label>
+      <p class="hint hint--aux">配置里的 <code>&lt;YOUR_API_KEY&gt;</code> 是占位符：请替换为安装/生成时保存的 API Key；若未保存，点上方「重置 Key」生成新的（旧 Key 立即失效）。</p>
       <div class="prewrap">
         <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
         <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
