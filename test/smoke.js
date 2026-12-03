@@ -532,6 +532,22 @@ async function main() {
         'allow-private：回环 URL 拉取成功并解析出元信息');
       assert(r.json.specText && JSON.parse(r.json.specText).openapi,
         'allow-private：specText 是合法 OpenAPI JSON');
+      // 回归：fixture 的 servers[0].url 是相对路径 "/api/v3"（与官方 Petstore 一致）。
+      // 拉取接口必须基于 spec 实际 URL 解析为绝对地址，否则前端填入后生成会被校验拒绝。
+      const fetched = r.json;
+      assert(fetched.serverUrl === 'http://127.0.0.1:' + mockPort + '/api/v3',
+        'allow-private：相对 servers[0].url(/api/v3) 已解析为绝对地址，实际=' + fetched.serverUrl);
+      // 模拟前端：把解析后的 serverUrl 填入 baseUrl 再生成，应成功。
+      r = await request(portD, 'POST', '/api/generate', {
+        headers: HA,
+        body: {
+          spec: JSON.parse(fetched.specText),
+          name: 'fetched-petstore', slug: 'fetched-petstore',
+          baseUrl: fetched.serverUrl
+        }
+      });
+      assert(r.status === 201 && r.json.toolCount > 0,
+        'allow-private：拉取后以解析出的绝对 baseUrl 生成成功（Petstore 回归）');
       r = await request(portD, 'POST', '/api/fetch-spec', {
         headers: HA, body: { url: 'ftp://example.com/y.json' }
       });

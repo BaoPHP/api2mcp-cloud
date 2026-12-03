@@ -24,9 +24,12 @@
 </header>
 
 <div class="wrap">
-  <div class="hero"><h2>把任意 OpenAPI 服务交给 AI 智能体</h2>
-    <p>粘贴一份 OpenAPI 定义，几秒钟得到一个专属的 MCP endpoint。把它配置到你的 AI 客户端，智能体就能直接调用你的 API。</p>
-    <div class="flow" aria-hidden="true"><span class="step"><b>1</b> 粘贴 OpenAPI spec</span><span class="arrow">→</span><span class="step"><b>2</b> 配置地址与鉴权</span><span class="arrow">→</span><span class="step"><b>3</b> 得到 MCP URL</span><span class="arrow">→</span><span class="step"><b>4</b> 智能体直接调用</span></div>
+  <div class="hero">
+    <div class="hero__main">
+      <h2>把任意 OpenAPI 服务交给 AI 智能体</h2>
+      <p>粘贴一份 OpenAPI 定义，几秒钟得到一个专属的 MCP endpoint。把它配置到你的 AI 客户端，智能体就能直接调用你的 API。</p>
+    </div>
+    <div class="flow" aria-hidden="true"><span class="step"><b>1</b> 粘贴 spec</span><span class="arrow">›</span><span class="step"><b>2</b> 配置地址</span><span class="arrow">›</span><span class="step"><b>3</b> 得到 URL</span><span class="arrow">›</span><span class="step"><b>4</b> 智能体调用</span></div>
   </div>
 
   <nav class="tabs" role="tablist" aria-label="主导航"><button class="tab is-active" type="button" role="tab" id="tabGenerate" data-tab="generate" aria-selected="true" aria-controls="viewGenerate" tabindex="0">生成服务</button>
@@ -39,30 +42,41 @@
   <!-- 生成视图 -->
   <div id="viewGenerate" data-view="generate" role="tabpanel" aria-labelledby="tabGenerate">
     <div class="card">
-      <h3>① 提供 OpenAPI 定义</h3>
-      <p class="hint">支持 OpenAPI 3.x / Swagger 2.0 的 JSON。可上传文件，也可直接粘贴。</p>
-      <div class="field">
-        <label for="specFile">上传 spec 文件 <span class="desc">或粘贴到下方文本框</span></label>
-        <input type="text" id="specFile" placeholder="点击右侧按钮选择 .json 文件" readonly style="display:inline-block;width:calc(100% - 110px)">
-        <button class="btn" type="button" id="btnChoose" style="margin-left:8px">选择文件</button>
-        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      <div class="card__head">
+        <h3>① 提供 OpenAPI 定义</h3>
+        <p class="hint">支持 OpenAPI 3.x / Swagger 2.0 的 JSON。三种来源任选其一，内容会同步到下方编辑框。</p>
       </div>
-      <div class="field">
-        <label for="specUrl">从 URL 拉取 <span class="desc">服务端抓取并校验（禁止内网地址）</span></label>
-        <div style="display:flex;gap:8px">
-          <input type="url" id="specUrl" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" style="flex:1">
-          <button class="btn" type="button" id="btnFetchUrl">拉取</button>
+      <div class="source-row">
+        <div class="field source-field">
+          <label for="specUrl">从 URL 拉取 <span class="desc">服务端抓取并校验，禁止内网地址</span></label>
+          <div class="input-group">
+            <input type="url" id="specUrl" placeholder="https://petstore3.swagger.io/api/v3/openapi.json">
+            <button class="btn" type="button" id="btnFetchUrl">拉取</button>
+          </div>
+        </div>
+        <div class="field source-field">
+          <label for="specFile">上传 spec 文件 <span class="desc">.json</span></label>
+          <div class="input-group">
+            <input type="text" id="specFile" placeholder="未选择文件" readonly>
+            <button class="btn" type="button" id="btnChoose">选择文件</button>
+          </div>
+          <input type="file" id="fileInput" accept=".json,application/json" hidden>
         </div>
       </div>
-      <div class="field">
-        <label for="specText">OpenAPI JSON</label>
-        <textarea id="specText" placeholder='{ "openapi": "3.0.0", "info": {...}, "paths": {...} }'></textarea>
+      <div class="field field--spec">
+        <div class="field__head">
+          <label for="specText">OpenAPI JSON <span class="desc">可直接粘贴，也可由上方两种方式载入</span></label>
+          <button class="btn btn--sm btn--quiet" type="button" id="btnFormatSpec">格式化</button>
+        </div>
+        <textarea id="specText" spellcheck="false" placeholder='{ "openapi": "3.0.0", "info": {...}, "paths": {...} }'></textarea>
       </div>
     </div>
 
     <div class="card">
-      <h3>② 配置服务</h3>
-      <p class="hint">这些参数决定生成哪些工具、如何调用你的 API。</p>
+      <div class="card__head">
+        <h3>② 配置服务</h3>
+        <p class="hint">这些参数决定生成哪些工具、如何调用你的 API。</p>
+      </div>
       <div class="row"><div class="field"><label for="cfgName">服务名称</label><input type="text" id="cfgName" placeholder="留空则取 spec.info.title"></div><div class="field"><label for="cfgSlug">Endpoint 短名 <span class="desc">/api/mcp/短名</span></label><input type="text" id="cfgSlug" placeholder="留空自动生成"></div></div>
       <div class="field">
         <label for="cfgBaseUrl">API 根地址 base URL <span class="desc">留空则取 spec.servers[0].url</span></label>
@@ -82,15 +96,15 @@
         <div class="inner">
           <div class="field">
             <label for="cfgHeaders">自定义请求头 <span class="desc">每行一条，格式 Name: value</span></label>
-            <textarea id="cfgHeaders" style="min-height:80px" placeholder="X-API-Key: your-key&#10;Accept-Language: zh-CN"></textarea>
-            <p class="hint" style="margin:6px 0 0;font-size:var(--fs-aux)">提示：值支持 $VARNAME 引用服务端环境变量，明文不会写入存储。</p>
+            <textarea class="textarea--short" id="cfgHeaders" placeholder="X-API-Key: your-key&#10;Accept-Language: zh-CN"></textarea>
+            <p class="hint hint--aux">提示：值支持 $VARNAME 引用服务端环境变量，明文不会写入存储。</p>
           </div>
           <div class="row-3"><div class="field"><label for="cfgTimeout">超时 (ms)</label><input type="number" id="cfgTimeout" value="15000" min="1000" max="60000"></div><div class="field"><label for="cfgRetry">重试次数</label><input type="number" id="cfgRetry" value="0" min="0" max="5"></div><div class="field"><label for="cfgRetryDelay">重试退避 (ms)</label><input type="number" id="cfgRetryDelay" value="500" min="0"></div></div>
         </div>
       </details>
     </div>
 
-    <button class="btn btn--primary btn--block" type="button" id="btnGenerate" style="padding:13px">生成 MCP Server</button>
+    <button class="btn btn--primary btn--block btn--generate" type="button" id="btnGenerate">生成 MCP Server</button>
 
     <div class="result" id="result" hidden>
       <div class="card card--success">
@@ -106,7 +120,7 @@
             <span class="val" id="outKey">—</span>
             <button class="btn btn--sm" type="button" data-action="copy" data-copy-source="outKey" aria-label="复制 API Key">复制</button>
           </div>
-          <p class="hint" style="margin:0;font-size:var(--fs-aux)">丢失后可在「我的 MCP 服务」中重置。服务端只保存哈希，不保存明文。</p>
+          <p class="hint hint--aux">丢失后可在「我的 MCP 服务」中重置。服务端只保存哈希，不保存明文。</p>
         </div>
         <div class="field">
           <label for="outUrl">MCP endpoint URL</label>
@@ -127,7 +141,8 @@
 
   <!-- 我的服务视图 -->
   <div id="viewMine" data-view="mine" role="tabpanel" aria-labelledby="tabMine" hidden>
-    <div class="quota-bar"><span>Server 额度</span><div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%"></div></div><span id="quotaText">0 / 3</span></div><div class="quota-bar"><span>本月调用</span><div class="quota-track"><div class="quota-fill" id="callFill" style="width:0%"></div></div><span id="callText">— / —</span></div>
+    <div class="quota-bar"><span>Server 额度</span><div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%"></div></div><span id="quotaText">0 / 3</span></div>
+    <div class="quota-bar"><span>本月调用</span><div class="quota-track"><div class="quota-fill" id="callFill" style="width:0%"></div></div><span id="callText">— / —</span></div>
     <div class="quota-more"><button class="btn btn--sm btn--quiet" type="button" id="btnUpgradeIntent" data-action="upgrade-intent" aria-describedby="upgradeHint">额度不够？申请更多</button><span id="upgradeHint" class="quota-more__hint">当前为免费额度，提交后我们会记录你的需求。</span></div>
     <div id="svcList"></div>
     <div id="detailHost"></div>
@@ -135,7 +150,7 @@
 
   <!-- 市场视图 -->
   <div id="viewMarket" data-view="market" role="tabpanel" aria-labelledby="tabMarket" hidden>
-    <p class="hint" style="margin:0 0 18px">社区公开分享的预配置 MCP Server。一键安装到你自己的工作区，自动生成独立 API Key；上游鉴权头不会被复制，需你自己配置。</p>
+    <p class="hint hint--block">社区公开分享的预配置 MCP Server。一键安装到你自己的工作区，自动生成独立 API Key；上游鉴权头不会被复制，需你自己配置。</p>
     <div id="marketList"></div>
   </div>
 

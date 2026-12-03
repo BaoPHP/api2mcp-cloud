@@ -215,7 +215,12 @@ async function apiGenerate(req, res) {
 
   const baseUrl = body.baseUrl || meta.serverUrl;
   if (!/^https?:\/\//i.test(baseUrl || '')) {
-    return json(res, 400, { error: '需要有效的 baseUrl（http/https），或在 spec.servers 中提供。' });
+    // 官方 spec（如 Petstore）常用相对 servers[].url（"/api/v3"）。
+    // 直接报"需要有效 baseUrl"会让用户困惑，给出可操作提示。
+    const hint = (!body.baseUrl && meta.serverUrl)
+      ? ` spec.servers[0].url 是相对路径「${meta.serverUrl}」，请在「API 根地址」填写完整 http(s) 地址。`
+      : '';
+    return json(res, 400, { error: '需要有效的 baseUrl（http/https）。' + hint });
   }
 
   // 校验 headers：数组 [{name,value}] 或对象，value 支持 $ENV 模板（服务端环境变量）。
@@ -530,10 +535,18 @@ async function apiFetchSpec(req, res) {
     catch (e) { return json(res, 400, { error: `spec 校验失败：${e.message}` }); }
 
     generator.log(`fetch-spec ok: ${target.href} (${meta.title})`);
+    // 很多官方 spec（如 Petstore）的 servers[0].url 是相对路径 "/api/v3"。
+    // 若原样回传给前端填入 baseUrl，会在 apiGenerate 的 http(s) 校验处被拒。
+    // 这里基于 spec 的实际拉取地址（已含重定向后的最终 URL）解析为绝对地址。
+    let resolvedServerUrl = meta.serverUrl || '';
+    if (resolvedServerUrl) {
+      try { resolvedServerUrl = new URL(resolvedServerUrl, target.href).href; }
+      catch { resolvedServerUrl = meta.serverUrl; }
+    }
     return json(res, 200, {
       title: meta.title, version: meta.version,
       openapi: spec.openapi || spec.swagger,
-      pathCount: meta.pathCount, serverUrl: meta.serverUrl,
+      pathCount: meta.pathCount, serverUrl: resolvedServerUrl,
       specUrl: target.href, specText: text
     });
   }

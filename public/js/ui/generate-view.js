@@ -53,6 +53,24 @@ export function initGenerateView() {
 
   $('btnFetchUrl')?.addEventListener('click', onFetchUrl);
   $('btnGenerate')?.addEventListener('click', onGenerate);
+  $('btnFormatSpec')?.addEventListener('click', onFormatSpec);
+}
+
+// 格式化：把压缩成一行的 JSON 美化为缩进 2 空格的多行文本；失败如实提示。
+function onFormatSpec() {
+  const box = $('specText');
+  const text = box.value.trim();
+  if (!text) return notify('请先粘贴或载入 OpenAPI JSON。', 'warn');
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    notify('JSON 解析失败，无法格式化：' + e.message, 'warn');
+    return;
+  }
+  box.value = JSON.stringify(parsed, null, 2);
+  setSpecSource('paste');
+  notify('已格式化 JSON');
 }
 
 function setSpecSource(source) {
