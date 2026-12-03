@@ -4,348 +4,58 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>api2mcp Cloud — 把 OpenAPI 变成可调用的 MCP Server</title>
-<style>
-  :root {
-    --bg: #f7f8fa;
-    --surface: #ffffff;
-    --ink: #1a1d24;
-    --muted: #6b7280;
-    --faint: #9ca3af;
-    --line: #e5e7eb;
-    --line-strong: #d1d5db;
-    --brand: #4f46e5;
-    --brand-dark: #4338ca;
-    --brand-soft: #eef2ff;
-    --ok: #0f9d58;
-    --ok-soft: #e8f5ee;
-    --warn: #b45309;
-    --warn-soft: #fef3c7;
-    --danger: #dc2626;
-    --danger-soft: #fef2f2;
-    --mono: ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    font-size: 14px;
-    line-height: 1.6;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: var(--brand); text-decoration: none; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 80px; }
-
-  header.top {
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
-  }
-  .top-inner {
-    max-width: 960px; margin: 0 auto; padding: 18px 20px;
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .logo {
-    width: 38px; height: 38px; border-radius: 10px;
-    background: var(--brand); color: #fff;
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 17px; letter-spacing: -0.5px;
-  }
-  .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.3px; }
-  .brand .sub { font-size: 12px; color: var(--muted); margin: 0; }
-  .top-right { display: flex; align-items: center; gap: 12px; }
-  .owner-pill {
-    font-size: 12px; color: var(--muted);
-    background: var(--bg); border: 1px solid var(--line);
-    padding: 6px 12px; border-radius: 20px;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .owner-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-
-  .hero { padding: 36px 0 24px; }
-  .hero h2 { font-size: 26px; margin: 0 0 8px; font-weight: 680; letter-spacing: -0.6px; }
-  .hero p { margin: 0; color: var(--muted); font-size: 15px; max-width: 640px; }
-  .hero .flow {
-    display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap;
-  }
-  .flow .step {
-    background: var(--surface); border: 1px solid var(--line);
-    padding: 8px 14px; border-radius: 8px; font-size: 13px; color: var(--ink);
-  }
-  .flow .step b { color: var(--brand); font-weight: 600; }
-  .flow .arrow { color: var(--faint); }
-
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 8px 0 24px; }
-  .tab {
-    padding: 11px 18px; cursor: pointer; font-size: 14px; color: var(--muted);
-    border-bottom: 2px solid transparent; margin-bottom: -1px; user-select: none;
-  }
-  .tab.active { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
-
-  .card {
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: 12px; padding: 24px; margin-bottom: 18px;
-  }
-  .card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 620; }
-  .card .hint { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
-  .field { margin-bottom: 18px; }
-  .field label {
-    display: block; font-size: 13px; font-weight: 600; margin-bottom: 7px; color: #374151;
-  }
-  .field .desc { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; }
-  input[type=text], input[type=url], input[type=number], textarea, select {
-    width: 100%; border: 1px solid var(--line-strong); border-radius: 8px;
-    padding: 10px 12px; font-size: 14px; font-family: inherit; color: var(--ink);
-    background: #fff; outline: none; transition: border-color .15s, box-shadow .15s;
-  }
-  input:focus, textarea:focus, select:focus {
-    border-color: var(--brand); box-shadow: 0 0 0 3px rgba(79,70,229,.12);
-  }
-  textarea { resize: vertical; min-height: 120px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
-
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    border: 1px solid var(--line-strong); background: #fff; color: var(--ink);
-    padding: 9px 16px; border-radius: 8px; font-size: 14px; cursor: pointer;
-    font-family: inherit; font-weight: 500; transition: background .15s, border-color .15s;
-  }
-  .btn:hover { background: var(--bg); }
-  .btn:disabled { opacity: .55; cursor: not-allowed; }
-  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-  .btn.primary:hover { background: var(--brand-dark); }
-  .btn.danger { color: var(--danger); border-color: #fecaca; background: var(--danger-soft); }
-  .btn.sm { padding: 6px 12px; font-size: 12.5px; }
-  .btn.block { width: 100%; }
-
-  .toggle-row {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
-  }
-  .toggle-row .t-title { font-size: 13px; font-weight: 600; }
-  .toggle-row .t-desc { font-size: 12px; color: var(--muted); }
-  .switch { position: relative; width: 42px; height: 24px; flex: none; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .slider {
-    position: absolute; inset: 0; background: #cbd5e1; border-radius: 24px; cursor: pointer; transition: .2s;
-  }
-  .slider:before {
-    content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px;
-    background: #fff; border-radius: 50%; transition: .2s;
-  }
-  .switch input:checked + .slider { background: var(--brand); }
-  .switch input:checked + .slider:before { transform: translateX(18px); }
-
-  .advanced { margin-top: 6px; }
-  .advanced summary {
-    cursor: pointer; color: var(--muted); font-size: 13px; user-select: none;
-    padding: 6px 0; list-style: none;
-  }
-  .advanced summary::-webkit-details-marker { display: none; }
-  .advanced summary:before { content: "▸ "; display: inline-block; transition: transform .15s; }
-  .advanced[open] summary:before { transform: rotate(90deg); }
-  .advanced .inner { padding-top: 14px; }
-
-  .msg { padding: 12px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; display: none; }
-  .msg.show { display: block; }
-  .msg.err { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
-  .msg.ok { background: var(--ok-soft); color: var(--ok); border: 1px solid #bbf7d0; }
-  .msg.warn { background: var(--warn-soft); color: var(--warn); border: 1px solid #fde68a; }
-
-  .spinner {
-    width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.4);
-    border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  .result { display: none; }
-  .result.show { display: block; }
-  .step-badge {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; border-radius: 50%; background: var(--ok-soft); color: var(--ok);
-    font-size: 13px; font-weight: 700; margin-right: 8px;
-  }
-  .key-box {
-    background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 16px; margin-bottom: 16px;
-  }
-  .key-box .k-title { color: var(--warn); font-weight: 600; font-size: 13px; margin-bottom: 8px; }
-  .kv {
-    display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line);
-    border-radius: 8px; padding: 8px 10px 8px 12px; margin-bottom: 8px;
-  }
-  .kv .val {
-    flex: 1; font-family: var(--mono); font-size: 12.5px; color: var(--ink);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all;
-  }
-  .kv .lbl { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  pre.code {
-    background: #1a1d24; color: #e5e7eb; border-radius: 8px; padding: 14px 16px;
-    font-family: var(--mono); font-size: 12px; line-height: 1.6; overflow-x: auto; margin: 0;
-  }
-  .prewrap { position: relative; }
-  .prewrap .copy-float {
-    position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,.12);
-    border: 1px solid rgba(255,255,255,.2); color: #e5e7eb;
-    padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
-  }
-  .prewrap .copy-float:hover { background: rgba(255,255,255,.2); }
-
-  .tool-list { display: grid; gap: 8px; }
-  .tool-item {
-    display: flex; align-items: baseline; gap: 10px; padding: 9px 12px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
-  }
-  .tool-item .meth {
-    font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 2px 6px;
-    border-radius: 4px; background: var(--brand-soft); color: var(--brand); flex: none;
-  }
-  .tool-item .meth.post, .tool-item .meth.put, .tool-item .meth.patch, .tool-item .meth.delete { background: #fef3c7; color: #b45309; }
-  .tool-item .tname { font-family: var(--mono); font-size: 13px; font-weight: 600; }
-  .tool-item .tdesc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  .tester {
-    margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px;
-  }
-  .tester h4 { margin: 0 0 4px; font-size: 14px; }
-  .tester .hint2 { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
-  .tester .trow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-  .tester select { flex: 1; min-width: 200px; }
-  .tester textarea { min-height: 90px; }
-  .tester .result-box { margin-top: 12px; }
-  .tester .result-box pre.code { max-height: 320px; overflow: auto; }
-  .tool-item .tname.selectable { cursor: pointer; }
-  .tool-item .tname.selectable:hover { color: var(--brand); text-decoration: underline; }
-  .calls-wrap { margin-top: 12px; }
-  .calls-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  table.calls { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.calls th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-  table.calls td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
-  table.calls td.none { color: var(--faint); text-align: center; padding: 14px; }
-  table.calls .mono { font-family: ui-monospace, Consolas, monospace; }
-
-  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 4px 0 18px; }
-  .stat-card { background: var(--brand-soft); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .stat-card .num { font-size: 20px; font-weight: 700; font-family: var(--mono); line-height: 1.2; }
-  .stat-card .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .stat-card.ok .num { color: #15803d; }
-  .stat-card.err .num { color: #b91c1c; }
-  .stat-foot { font-size: 11px; color: var(--muted); margin-top: -8px; margin-bottom: 18px; }
-
-  .svc {
-    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-    padding: 18px 20px; margin-bottom: 14px;
-  }
-  .svc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .svc-name { font-size: 15px; font-weight: 620; margin: 0 0 4px; }
-  .svc-meta { font-size: 12px; color: var(--muted); }
-  .svc-actions { display: flex; gap: 8px; flex: none; }
-  .svc-url {
-    font-family: var(--mono); font-size: 12px; color: var(--brand);
-    background: var(--brand-soft); padding: 8px 10px; border-radius: 6px; margin-top: 12px;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .svc-url .val { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge {
-    font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 600;
-    background: var(--ok-soft); color: var(--ok);
-  }
-  .empty {
-    text-align: center; padding: 50px 20px; color: var(--muted);
-    border: 1px dashed var(--line-strong); border-radius: 12px;
-  }
-  .empty .big { font-size: 15px; color: var(--ink); font-weight: 600; margin-bottom: 6px; }
-
-  .quota-bar {
-    display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted);
-    margin-bottom: 16px;
-  }
-  .quota-track { flex: 1; max-width: 200px; height: 6px; background: var(--line); border-radius: 6px; overflow: hidden; }
-  .quota-fill { height: 100%; background: var(--brand); border-radius: 6px; transition: width .3s; }
-
-  footer { text-align: center; color: var(--faint); font-size: 12px; padding: 30px 20px 0; }
-  .toast {
-    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
-    background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 8px;
-    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 99;
-  }
-  .toast.show { opacity: 1; }
-
-  .setup-mask {
-    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-    padding: 24px; margin-bottom: 24px;
-  }
-  .setup-mask h3 { margin-top: 0; }
-  .hidden { display: none !important; }
-
-  @media (max-width: 640px) {
-    .row, .row-3 { grid-template-columns: 1fr; }
-    .hero h2 { font-size: 22px; }
-    .top-right .owner-pill { display: none; }
-  }
-</style>
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/layout.css"><link rel="stylesheet" href="/css/components.css"><link rel="stylesheet" href="/css/views.css"><link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body>
 
 <header class="top">
   <div class="top-inner">
     <div class="brand">
-      <div class="logo">a2m</div>
+      <div class="logo" aria-hidden="true">a2m</div>
       <div>
         <h1>api2mcp Cloud</h1>
         <p class="sub">OpenAPI → 可远程调用的 MCP Server</p>
       </div>
     </div>
     <div class="top-right">
-      <div class="owner-pill"><span class="dot"></span><span id="ownerLabel">本机已就绪</span></div>
+      <div class="owner-pill"><span class="dot" aria-hidden="true"></span><span id="ownerLabel">本机已就绪</span></div>
     </div>
   </div>
 </header>
 
 <div class="wrap">
-  <div class="hero">
-    <h2>把任意 OpenAPI 服务交给 AI 智能体</h2>
+  <div class="hero"><h2>把任意 OpenAPI 服务交给 AI 智能体</h2>
     <p>粘贴一份 OpenAPI 定义，几秒钟得到一个专属的 MCP endpoint。把它配置到你的 AI 客户端，智能体就能直接调用你的 API。</p>
-    <div class="flow">
-      <span class="step"><b>1</b> 粘贴 OpenAPI spec</span>
-      <span class="arrow">→</span>
-      <span class="step"><b>2</b> 配置地址与鉴权</span>
-      <span class="arrow">→</span>
-      <span class="step"><b>3</b> 得到 MCP URL</span>
-      <span class="arrow">→</span>
-      <span class="step"><b>4</b> 智能体直接调用</span>
-    </div>
+    <div class="flow" aria-hidden="true"><span class="step"><b>1</b> 粘贴 OpenAPI spec</span><span class="arrow">→</span><span class="step"><b>2</b> 配置地址与鉴权</span><span class="arrow">→</span><span class="step"><b>3</b> 得到 MCP URL</span><span class="arrow">→</span><span class="step"><b>4</b> 智能体直接调用</span></div>
   </div>
 
-  <div class="tabs">
-    <div class="tab active" data-tab="generate" id="tabGenerate">生成服务</div>
-    <div class="tab" data-tab="mine" id="tabMine">我的 MCP 服务 <span id="mineCount" style="color:var(--faint)"></span></div>
-    <div class="tab" data-tab="market" id="tabMarket">MCP 市场 <span id="marketCount" style="color:var(--faint)"></span></div>
-  </div>
+  <nav class="tabs" role="tablist" aria-label="主导航"><button class="tab is-active" type="button" role="tab" id="tabGenerate" data-tab="generate" aria-selected="true" aria-controls="viewGenerate" tabindex="0">生成服务</button>
+    <button class="tab" type="button" role="tab" id="tabMine" data-tab="mine" aria-selected="false" aria-controls="viewMine" tabindex="-1">我的 MCP 服务 <span class="tab-count" id="mineCount"></span></button>
+    <button class="tab" type="button" role="tab" id="tabMarket" data-tab="market" aria-selected="false" aria-controls="viewMarket" tabindex="-1">MCP 市场 <span class="tab-count" id="marketCount"></span></button>
+  </nav>
 
-  <div id="msg" class="msg"></div>
+  <div id="msg" class="msg" hidden role="alert" aria-live="polite"></div>
 
   <!-- 生成视图 -->
-  <div id="viewGenerate">
+  <div id="viewGenerate" data-view="generate" role="tabpanel" aria-labelledby="tabGenerate">
     <div class="card">
       <h3>① 提供 OpenAPI 定义</h3>
       <p class="hint">支持 OpenAPI 3.x / Swagger 2.0 的 JSON。可上传文件，也可直接粘贴。</p>
       <div class="field">
-        <label>上传 spec 文件 <span class="desc">或粘贴到下方文本框</span></label>
+        <label for="specFile">上传 spec 文件 <span class="desc">或粘贴到下方文本框</span></label>
         <input type="text" id="specFile" placeholder="点击右侧按钮选择 .json 文件" readonly style="display:inline-block;width:calc(100% - 110px)">
-        <button class="btn" id="btnChoose" style="margin-left:8px">选择文件</button>
-        <input type="file" id="fileInput" accept=".json,application/json" class="hidden">
+        <button class="btn" type="button" id="btnChoose" style="margin-left:8px">选择文件</button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
       </div>
       <div class="field">
-        <label>从 URL 拉取 <span class="desc">服务端抓取并校验（禁止内网地址）</span></label>
+        <label for="specUrl">从 URL 拉取 <span class="desc">服务端抓取并校验（禁止内网地址）</span></label>
         <div style="display:flex;gap:8px">
           <input type="url" id="specUrl" placeholder="https://petstore3.swagger.io/api/v3/openapi.json" style="flex:1">
-          <button class="btn" id="btnFetchUrl">拉取</button>
+          <button class="btn" type="button" id="btnFetchUrl">拉取</button>
         </div>
       </div>
       <div class="field">
-        <label>OpenAPI JSON</label>
+        <label for="specText">OpenAPI JSON</label>
         <textarea id="specText" placeholder='{ "openapi": "3.0.0", "info": {...}, "paths": {...} }'></textarea>
       </div>
     </div>
@@ -353,18 +63,9 @@
     <div class="card">
       <h3>② 配置服务</h3>
       <p class="hint">这些参数决定生成哪些工具、如何调用你的 API。</p>
-      <div class="row">
-        <div class="field">
-          <label>服务名称</label>
-          <input type="text" id="cfgName" placeholder="留空则取 spec.info.title">
-        </div>
-        <div class="field">
-          <label>Endpoint 短名 <span class="desc">/api/mcp/短名</span></label>
-          <input type="text" id="cfgSlug" placeholder="留空自动生成">
-        </div>
-      </div>
+      <div class="row"><div class="field"><label for="cfgName">服务名称</label><input type="text" id="cfgName" placeholder="留空则取 spec.info.title"></div><div class="field"><label for="cfgSlug">Endpoint 短名 <span class="desc">/api/mcp/短名</span></label><input type="text" id="cfgSlug" placeholder="留空自动生成"></div></div>
       <div class="field">
-        <label>API 根地址 base URL <span class="desc">留空则取 spec.servers[0].url</span></label>
+        <label for="cfgBaseUrl">API 根地址 base URL <span class="desc">留空则取 spec.servers[0].url</span></label>
         <input type="url" id="cfgBaseUrl" placeholder="https://api.example.com/v1">
       </div>
       <div class="field">
@@ -373,97 +74,66 @@
             <div class="t-title">允许写操作</div>
             <div class="t-desc">默认只暴露 GET / HEAD / OPTIONS；开启后包含 POST / PUT / DELETE / PATCH</div>
           </div>
-          <label class="switch"><input type="checkbox" id="cfgAllowWrite"><span class="slider"></span></label>
+          <label class="switch"><input type="checkbox" id="cfgAllowWrite" aria-label="允许写操作"><span class="slider"></span></label>
         </div>
       </div>
-
       <details class="advanced">
         <summary>高级设置：鉴权头、超时与重试</summary>
         <div class="inner">
           <div class="field">
-            <label>自定义请求头 <span class="desc">每行一条，格式 Name: value</span></label>
+            <label for="cfgHeaders">自定义请求头 <span class="desc">每行一条，格式 Name: value</span></label>
             <textarea id="cfgHeaders" style="min-height:80px" placeholder="X-API-Key: your-key&#10;Accept-Language: zh-CN"></textarea>
-            <p class="hint" style="margin:6px 0 0;font-size:12px">提示：值支持 $VARNAME 引用服务端环境变量，明文不会写入存储。</p>
+            <p class="hint" style="margin:6px 0 0;font-size:var(--fs-aux)">提示：值支持 $VARNAME 引用服务端环境变量，明文不会写入存储。</p>
           </div>
-          <div class="row-3">
-            <div class="field">
-              <label>超时 (ms)</label>
-              <input type="number" id="cfgTimeout" value="15000" min="1000" max="60000">
-            </div>
-            <div class="field">
-              <label>重试次数</label>
-              <input type="number" id="cfgRetry" value="0" min="0" max="5">
-            </div>
-            <div class="field">
-              <label>重试退避 (ms)</label>
-              <input type="number" id="cfgRetryDelay" value="500" min="0">
-            </div>
-          </div>
+          <div class="row-3"><div class="field"><label for="cfgTimeout">超时 (ms)</label><input type="number" id="cfgTimeout" value="15000" min="1000" max="60000"></div><div class="field"><label for="cfgRetry">重试次数</label><input type="number" id="cfgRetry" value="0" min="0" max="5"></div><div class="field"><label for="cfgRetryDelay">重试退避 (ms)</label><input type="number" id="cfgRetryDelay" value="500" min="0"></div></div>
         </div>
       </details>
     </div>
 
-    <button class="btn primary block" id="btnGenerate" style="padding:13px">生成 MCP Server</button>
+    <button class="btn btn--primary btn--block" type="button" id="btnGenerate" style="padding:13px">生成 MCP Server</button>
 
-    <!-- 结果 -->
-    <div class="result" id="result" style="margin-top:26px">
-      <div class="card" style="border-color:#bbf7d0">
-        <h3><span class="step-badge">✓</span>生成成功</h3>
+    <div class="result" id="result" hidden>
+      <div class="card card--success">
+        <h3><span class="step-badge" aria-hidden="true">✓</span>生成成功</h3>
         <p class="hint">把下面的配置复制到你的 AI 客户端，即可让智能体调用这个 MCP Server。</p>
-
+        <div class="result__actions">
+          <button class="btn btn--primary btn--sm" type="button" data-action="test-generated">在线测试此服务</button>
+        </div>
         <div class="key-box">
-          <div class="k-title">⚠ API Key 仅显示这一次，请立即保存</div>
+          <div class="k-title">注意：API Key 仅显示这一次，请立即保存</div>
           <div class="kv">
             <span class="lbl">API Key</span>
             <span class="val" id="outKey">—</span>
-            <button class="btn sm" data-copy="outKey">复制</button>
+            <button class="btn btn--sm" type="button" data-action="copy" data-copy-source="outKey" aria-label="复制 API Key">复制</button>
           </div>
-          <p class="hint" style="margin:0;font-size:12px">丢失后可在「我的 MCP 服务」中重置。服务端只保存哈希，不保存明文。</p>
+          <p class="hint" style="margin:0;font-size:var(--fs-aux)">丢失后可在「我的 MCP 服务」中重置。服务端只保存哈希，不保存明文。</p>
         </div>
-
         <div class="field">
-          <label>MCP endpoint URL</label>
-          <div class="kv">
-            <span class="val" id="outUrl">—</span>
-            <button class="btn sm" data-copy="outUrl">复制</button>
-          </div>
+          <label for="outUrl">MCP endpoint URL</label>
+          <div class="kv"><span class="val" id="outUrl">—</span><button class="btn btn--sm" type="button" data-action="copy" data-copy-source="outUrl" aria-label="复制 MCP URL">复制</button></div>
         </div>
-
         <div class="field">
           <label>AI 客户端配置 <span class="desc">复制为 mcp-config.json</span></label>
           <div class="prewrap">
-            <button class="copy-float" data-copy="outConfig">复制 JSON</button>
+            <button class="copy-float" type="button" data-action="copy" data-copy-source="outConfig" aria-label="复制客户端配置 JSON">复制 JSON</button>
             <pre class="code" id="outConfig"></pre>
           </div>
         </div>
-
-        <div class="field">
-          <label>生成的工具 <span class="desc" id="outToolCount"></span></label>
-          <div class="tool-list" id="outTools"></div>
-        </div>
-
-        <div id="outAuth" class="msg warn" style="display:none"></div>
+        <div class="field"><label>生成的工具 <span class="desc" id="outToolCount"></span></label><div class="tool-list" id="outTools"></div></div>
+        <div id="outAuth" class="msg warn" hidden role="note"></div>
       </div>
     </div>
   </div>
 
   <!-- 我的服务视图 -->
-  <div id="viewMine" class="hidden">
-    <div class="quota-bar">
-      <span>Server 额度</span>
-      <div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%"></div></div>
-      <span id="quotaText">0 / 3</span>
-    </div>
-    <div class="quota-bar">
-      <span>本月调用</span>
-      <div class="quota-track"><div class="quota-fill" id="callFill" style="width:0%"></div></div>
-      <span id="callText">— / —</span>
-    </div>
+  <div id="viewMine" data-view="mine" role="tabpanel" aria-labelledby="tabMine" hidden>
+    <div class="quota-bar"><span>Server 额度</span><div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%"></div></div><span id="quotaText">0 / 3</span></div><div class="quota-bar"><span>本月调用</span><div class="quota-track"><div class="quota-fill" id="callFill" style="width:0%"></div></div><span id="callText">— / —</span></div>
     <div id="svcList"></div>
+    <div id="detailHost"></div>
   </div>
 
   <!-- 市场视图 -->
-  <div id="viewMarket" class="hidden">
+  <div id="viewMarket" data-view="market" role="tabpanel" aria-labelledby="tabMarket" hidden>
     <p class="hint" style="margin:0 0 18px">社区公开分享的预配置 MCP Server。一键安装到你自己的工作区，自动生成独立 API Key；上游鉴权头不会被复制，需你自己配置。</p>
     <div id="marketList"></div>
   </div>
@@ -473,549 +143,8 @@
   </footer>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>
-(function () {
-  'use strict';
-
-  var $ = function (id) { return document.getElementById(id); };
-  var OWNER_KEY_STORAGE = 'api2mcp_cloud_owner_key';
-  var ownerKey = null;
-
-  // 明文 HTTP 非安全上下文下 navigator.clipboard 不可用，必须有 execCommand 降级。
-  function writeClipboard(text) {
-    return new Promise(function (resolve) {
-      try {
-        if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function () { resolve(true); }, function () { fallback(); });
-          return;
-        }
-      } catch (e) { /* fall through */ }
-      fallback();
-      function fallback() {
-        try {
-          var ta = document.createElement('textarea');
-          ta.value = text;
-          ta.style.position = 'fixed';
-          ta.style.top = '0';
-          ta.style.left = '0';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.focus();
-          ta.select();
-          ta.setSelectionRange(0, ta.value.length);
-          var ok = document.execCommand('copy');
-          document.body.removeChild(ta);
-          resolve(!!ok);
-        } catch (e) { resolve(false); }
-      }
-    });
-  }
-
-  function toast(msg) {
-    var t = $('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(t._timer);
-    t._timer = setTimeout(function () { t.classList.remove('show'); }, 2000);
-  }
-
-  function showMsg(text, type) {
-    var m = $('msg');
-    m.textContent = text;
-    m.className = 'msg show ' + (type || 'err');
-  }
-  function clearMsg() { $('msg').className = 'msg'; }
-
-  function getOwnerKey() {
-    try {
-      var k = localStorage.getItem(OWNER_KEY_STORAGE);
-      if (!k) {
-        k = 'own_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-        localStorage.setItem(OWNER_KEY_STORAGE, k);
-      }
-      return k;
-    } catch (e) {
-      return 'own_ephemeral_' + Math.random().toString(36).slice(2);
-    }
-  }
-
-  function api(path, method, body) {
-    var opts = {
-      method: method || 'GET',
-      headers: { 'Content-Type': 'application/json', 'X-Owner-Key': ownerKey }
-    };
-    if (body !== undefined) opts.body = JSON.stringify(body);
-    return fetch(path, opts).then(function (r) {
-      return r.text().then(function (text) {
-        var data;
-        try { data = JSON.parse(text); } catch (e) { throw new Error('服务器返回非 JSON 响应'); }
-        if (!r.ok) throw new Error(data.error || ('请求失败 (' + r.status + ')'));
-        return data;
-      });
-    });
-  }
-
-  function parseHeaders(text) {
-    var out = [];
-    var lines = String(text || '').split(/\r?\n/);
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (!line || line.charAt(0) === '#') continue;
-      var idx = line.indexOf(':');
-      if (idx < 1) continue;
-      out.push({ name: line.slice(0, idx).trim(), value: line.slice(idx + 1).trim() });
-    }
-    return out;
-  }
-
-  function escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
-  function switchTab(name) {
-    var tabs = document.querySelectorAll('.tab');
-    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === name);
-    $('viewGenerate').classList.toggle('hidden', name !== 'generate');
-    $('viewMine').classList.toggle('hidden', name !== 'mine');
-    $('viewMarket').classList.toggle('hidden', name !== 'market');
-    if (name === 'mine') loadServices();
-    if (name === 'market') loadMarket();
-  }
-
-  function loadMarket() {
-    api('/api/market', 'GET').then(function (data) {
-      var list = data.services || [];
-      $('marketCount').textContent = '(' + list.length + ')';
-      if (!list.length) {
-        $('marketList').innerHTML = '<div class="empty"><div class="big">市场还是空的</div><div>在「我的 MCP 服务」里把自己的 Server 发布到市场，让其他人一键安装。</div></div>';
-        return;
-      }
-      var html = '';
-      list.forEach(function (s) {
-        html += '<div class="card" style="margin-bottom:12px">' +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">' +
-            '<div style="min-width:0">' +
-              '<div style="font-weight:600;font-size:15px;margin-bottom:4px">' + escapeHtml(s.name) + '</div>' +
-              '<div class="hint" style="font-size:12px;word-break:break-all">' + escapeHtml(s.description || s.endpointPath) + '</div>' +
-            '</div>' +
-            '<button class="btn primary sm" data-act="install" data-slug="' + escapeHtml(s.slug) + '" style="white-space:nowrap">一键安装</button>' +
-          '</div>' +
-          '<div class="hint" style="font-size:12px;margin-top:10px">工具：' +
-            (s.toolNames && s.toolNames.length ? s.toolNames.slice(0, 8).map(function (n) { return '<code>' + escapeHtml(n) + '</code>'; }).join(' ') : '—') +
-            (s.toolCount > 8 ? ' 等 ' + s.toolCount + ' 个' : '') +
-          '</div>' +
-          '<div class="hint" style="font-size:11px;margin-top:6px;color:var(--faint)">发布于 ' + escapeHtml((s.publishedAt || '').slice(0, 10)) + ' · ' + s.toolCount + ' 个只读工具</div>' +
-        '</div>';
-      });
-      $('marketList').innerHTML = html;
-    }).catch(function (e) {
-      $('marketList').innerHTML = '<div class="msg err">加载市场失败：' + escapeHtml(e.message || e) + '</div>';
-    });
-  }
-
-  function loadServices() {
-    api('/api/services', 'GET').then(function (data) {
-      var list = data.services || [];
-      var quota = data.quota || {};
-      var sq = quota.servers || 3;
-      $('mineCount').textContent = '(' + list.length + ')';
-      $('quotaText').textContent = (quota.serversUsed != null ? quota.serversUsed : list.length) + ' / ' + sq;
-      $('quotaFill').style.width = Math.min(100, list.length / sq * 100) + '%';
-
-      var cpm = quota.callsPerMonth, cu = quota.callsUsed || 0;
-      if (cpm > 0) {
-        $('callText').textContent = cu + ' / ' + cpm;
-        $('callFill').style.width = Math.min(100, cu / cpm * 100) + '%';
-        if (cu >= cpm) $('callFill').style.background = 'var(--danger)';
-        else $('callFill').style.background = '';
-      } else {
-        $('callText').textContent = cu + ' / 不限';
-        $('callFill').style.width = '0%';
-      }
-
-      if (!list.length) {
-        $('svcList').innerHTML = '<div class="empty"><div class="big">还没有 MCP 服务</div><div>切到「生成服务」，粘贴一份 OpenAPI spec 开始。</div></div>';
-        return;
-      }
-      var host = location.origin;
-      var html = '';
-      for (var i = 0; i < list.length; i++) {
-        var s = list[i];
-        var url = host + '/api/mcp/' + s.slug;
-        var meths = (s.config && s.config.allowWrite) ? '读写' : '只读';
-        html += '<div class="svc">' +
-          '<div class="svc-head">' +
-            '<div><p class="svc-name">' + escapeHtml(s.name) + '</p>' +
-            '<div class="svc-meta"><span class="badge">' + meths + '</span> · 创建于 ' + escapeHtml(String(s.createdAt).slice(0, 10)) + ' · ' + escapeHtml(s.slug) + '</div></div>' +
-            '<div class="svc-actions">' +
-              '<button class="btn sm" data-act="detail" data-id="' + s.id + '">详情</button>' +
-              '<button class="btn sm" data-act="publish" data-id="' + s.id + '" data-published="' + (s.published ? '1' : '0') + '">' + (s.published ? '取消发布' : '发布到市场') + '</button>' +
-              '<button class="btn sm" data-act="rotate" data-id="' + s.id + '">重置 Key</button>' +
-              '<button class="btn sm danger" data-act="delete" data-id="' + s.id + '">删除</button>' +
-            '</div>' +
-          '</div>' +
-          '<div class="svc-url"><span class="val">' + escapeHtml(url) + '</span><button class="btn sm" data-copy-text="' + escapeHtml(url) + '">复制</button></div>' +
-        '</div>';
-      }
-      $('svcList').innerHTML = html;
-    }).catch(function (e) { showMsg(e.message, 'err'); });
-  }
-
-  // 最近调用表格（详情初始渲染 + refreshStats 后更新共用）。
-  function callsTableHtml(id, calls) {
-    var head = '<table class="calls" data-calls-for="' + escapeHtml(id) + '"><thead><tr><th>时间</th><th>工具</th><th>来源</th><th>状态</th><th>耗时</th></tr></thead><tbody>';
-    if (!calls.length) return head + '<tr><td colspan="5" class="none">暂无调用记录</td></tr></tbody></table>';
-    var rows = '';
-    for (var i = 0; i < Math.min(calls.length, 10); i++) {
-      var c = calls[i];
-      rows += '<tr><td>' + escapeHtml(new Date(c.at).toLocaleTimeString()) + '</td>' +
-        '<td class="mono">' + escapeHtml(c.name) + '</td>' +
-        '<td>' + escapeHtml(c.source) + '</td>' +
-        '<td style="color:' + (c.ok ? 'var(--ok)' : 'var(--danger)') + '">' + (c.ok ? '成功' : '失败') + '</td>' +
-        '<td>' + c.ms + 'ms</td></tr>';
-    }
-    return head + rows + '</tbody></table>';
-  }
-
-  function showDetail(id) {
-    api('/api/services/' + encodeURIComponent(id), 'GET').then(function (data) {
-      var s = data.service;
-      var tools = data.tools || [];
-      var auth = data.authRequirements || [];
-      var stats = data.stats || { total: 0, success: 0, failed: 0, avgMs: 0, lastCallAt: null, bySource: {} };
-      var host = location.origin;
-      var url = host + '/api/mcp/' + s.slug;
-      var cfg = { mcpServers: {} };
-      cfg.mcpServers[s.slug] = {
-        url: url,
-        headers: { 'X-Mcp-Key': '<YOUR_API_KEY>' },
-        transport: 'streamable-http'
-      };
-      var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
-      var bySrc = stats.bySource || {};
-      var html = '<div class="card" data-detail-id="' + escapeHtml(s.id) + '" style="margin-top:16px">' +
-        '<h3>' + escapeHtml(s.name) + ' — 调用统计</h3>' +
-        '<div class="stat-grid">' +
-          '<div class="stat-card"><div class="num">' + (stats.total || 0) + '</div><div class="lbl">总调用</div></div>' +
-          '<div class="stat-card ok"><div class="num">' + (stats.success || 0) + '</div><div class="lbl">成功</div></div>' +
-          '<div class="stat-card err"><div class="num">' + (stats.failed || 0) + '</div><div class="lbl">失败</div></div>' +
-          '<div class="stat-card"><div class="num">' + (stats.avgMs || 0) + 'ms</div><div class="lbl">平均耗时</div></div>' +
-        '</div>' +
-        '<div class="stat-foot">最近调用：' + escapeHtml(last) + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次</div>' +
-        '<div class="calls-wrap"><div class="calls-head"><h4 style="margin:0">最近调用</h4>' +
-        '<button class="btn sm" data-act="export" data-id="' + escapeHtml(s.id) + '">导出独立 Server</button></div>' +
-        callsTableHtml(s.id, stats.log || []) + '</div>' +
-        '<h3>工具列表</h3>' +
-        '<p class="hint">base URL: ' + escapeHtml(s.config.baseUrl) + ' · 工具数: ' + tools.length + '</p>' +
-        '<div class="tool-list">';
-      for (var i = 0; i < tools.length; i++) {
-        var t = tools[i];
-        html += '<div class="tool-item"><span class="meth ' + t.method.toLowerCase() + '">' + t.method + '</span>' +
-          '<span class="tname selectable" data-test-tool="' + escapeHtml(t.name) + '" title="点击装入测试器">' + escapeHtml(t.name) + '</span>' +
-          '<span class="tdesc">' + escapeHtml(t.path) + ' — ' + escapeHtml(t.description.split(' — ')[0]) + '</span></div>';
-      }
-      html += '</div>';
-
-      // 在线测试面板：无需 API Key，直接在管理面调用工具验证。
-      var options = '';
-      for (var j = 0; j < tools.length; j++) {
-        options += '<option value="' + escapeHtml(tools[j].name) + '">' + escapeHtml(tools[j].name) + ' — ' + escapeHtml(tools[j].method + ' ' + tools[j].path) + '</option>';
-      }
-      html += '<div class="tester" data-svc-id="' + escapeHtml(s.id) + '">' +
-        '<h4>在线测试工具</h4>' +
-        '<p class="hint2">选择一个工具、填入参数（JSON 对象），直接在服务端发起真实调用。点击上方工具名可快速装入。</p>' +
-        '<div class="trow">' +
-          '<select id="testToolSel_' + escapeHtml(s.id) + '">' + options + '</select>' +
-          '<button class="btn primary sm" data-act="run-test" data-id="' + escapeHtml(s.id) + '">发起调用</button>' +
-        '</div>' +
-        '<div class="field" style="margin-bottom:0">' +
-          '<label>参数 arguments <span class="desc">JSON 对象，如 {"petId": 1}</span></label>' +
-          '<textarea id="testArgs_' + escapeHtml(s.id) + '" placeholder="{}"></textarea>' +
-        '</div>' +
-        '<div class="result-box hidden" id="testResultBox_' + escapeHtml(s.id) + '">' +
-          '<div id="testMeta_' + escapeHtml(s.id) + '" style="font-size:12px;margin-bottom:6px"></div>' +
-          '<div class="prewrap"><button class="copy-float" data-copy="testResult_' + escapeHtml(s.id) + '">复制结果</button>' +
-          '<pre class="code" id="testResult_' + escapeHtml(s.id) + '"></pre></div>' +
-        '</div>' +
-      '</div>';
-      if (auth.length) {
-        html += '<div class="msg warn show" style="margin-top:14px">该 API 声明了鉴权方案（' +
-          auth.map(function (a) { return escapeHtml(a.name) + ' / ' + a.type; }).join('、') +
-          '），调用工具前请确认请求头中已配置相应密钥。</div>';
-      }
-      html += '<div class="field" style="margin-top:18px"><label>AI 客户端配置</label>' +
-        '<div class="prewrap"><button class="copy-float" data-copy-text="' + escapeHtml(JSON.stringify(cfg, null, 2)) + '">复制 JSON</button>' +
-        '<pre class="code">' + escapeHtml(JSON.stringify(cfg, null, 2)) + '</pre></div></div>' +
-        '</div>';
-      $('svcList').insertAdjacentHTML('afterbegin', html);
-    }).catch(function (e) { showMsg(e.message, 'err'); });
-  }
-
-  // 轻量刷新统计数字（不重渲染详情，保留测试面板状态）。
-  function refreshStats(id) {
-    api('/api/services/' + encodeURIComponent(id) + '/stats', 'GET').then(function (data) {
-      var stats = data.stats || {};
-      var root = document.querySelector('[data-detail-id="' + id + '"]');
-      if (!root) return;
-      var nums = root.querySelectorAll('.stat-card .num');
-      if (nums.length >= 4) {
-        nums[0].textContent = stats.total || 0;
-        nums[1].textContent = stats.success || 0;
-        nums[2].textContent = stats.failed || 0;
-        nums[3].textContent = (stats.avgMs || 0) + 'ms';
-      }
-      var foot = root.querySelector('.stat-foot');
-      if (foot) {
-        var bySrc = stats.bySource || {};
-        var last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
-        foot.textContent = '最近调用：' + last + ' · MCP 调用 ' + (bySrc.mcp || 0) + ' 次 · 在线测试 ' + (bySrc.test || 0) + ' 次';
-      }
-      var table = root.querySelector('[data-calls-for="' + id + '"]');
-      if (table) {
-        var tmp = document.createElement('div');
-        tmp.innerHTML = callsTableHtml(id, stats.log || []);
-        table.parentNode.replaceChild(tmp.firstChild, table);
-      }
-    }).catch(function () { /* 刷新失败不影响主流程 */ });
-  }
-
-  function runTest(id) {
-    var sel = $('testToolSel_' + id);
-    var argsText = $('testArgs_' + id).value.trim() || '{}';
-    var name = sel ? sel.value : '';
-    if (!name) { showMsg('请先选择一个工具。', 'err'); return; }
-    var args;
-    try { args = JSON.parse(argsText); }
-    catch (e) { showMsg('参数不是合法 JSON：' + e.message, 'err'); return; }
-    if (!args || typeof args !== 'object' || Array.isArray(args)) { showMsg('参数必须是 JSON 对象。', 'err'); return; }
-
-    var btn = document.querySelector('[data-act="run-test"][data-id="' + id + '"]');
-    if (btn) { btn.disabled = true; btn.textContent = '调用中…'; }
-    api('/api/services/' + encodeURIComponent(id) + '/test', 'POST', { name: name, arguments: args })
-      .then(function (data) {
-        var box = $('testResultBox_' + id);
-        var meta = $('testMeta_' + id);
-        var pre = $('testResult_' + id);
-        if (!box || !pre) return;
-        var status = data.isError ? '调用失败' : '调用成功';
-        var color = data.isError ? 'var(--danger)' : 'var(--ok)';
-        meta.innerHTML = '<span style="color:' + color + ';font-weight:600">' + status + '</span>' +
-          ' · 耗时 ' + data.elapsedMs + 'ms · 工具 ' + escapeHtml(data.name);
-        var out = { isError: data.isError, content: data.content };
-        try {
-          if (data.content && data.content[0] && data.content[0].text) {
-            out = JSON.parse(data.content[0].text);
-          }
-        } catch (e) { /* 保持原样 */ }
-        pre.textContent = JSON.stringify(out, null, 2);
-        box.classList.remove('hidden');
-        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        refreshStats(id);
-      })
-      .catch(function (e) { showMsg(e.message, 'err'); })
-      .finally(function () {
-        if (btn) { btn.disabled = false; btn.textContent = '发起调用'; }
-      });
-  }
-
-  // 事件绑定
-  document.querySelectorAll('.tab').forEach(function (t) {
-    t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); });
-  });
-
-  $('btnChoose').addEventListener('click', function () { $('fileInput').click(); });
-
-  // 从 URL 拉取 spec：服务端抓取 + SSRF 防护 + OpenAPI 校验，成功后回填表单。
-  $('btnFetchUrl').addEventListener('click', function () {
-    clearMsg();
-    var u = $('specUrl').value.trim();
-    if (!u) { showMsg('请先填写 spec URL。', 'err'); return; }
-    var btn = $('btnFetchUrl');
-    btn.disabled = true; btn.textContent = '拉取中…';
-    api('/api/fetch-spec', 'POST', { url: u }).then(function (data) {
-      $('specText').value = data.specText;
-      $('specFile').value = '';
-      if (data.serverUrl && !$('cfgBaseUrl').value.trim()) $('cfgBaseUrl').value = data.serverUrl;
-      if (data.title && !$('cfgName').value.trim()) $('cfgName').value = data.title;
-      clearMsg();
-      toast('已拉取「' + data.title + '」· ' + data.pathCount + ' 个路径');
-    }).catch(function (e) { showMsg(e.message, 'err'); })
-      .finally(function () { btn.disabled = false; btn.textContent = '拉取'; });
-  });
-  $('fileInput').addEventListener('change', function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (!f) return;
-    var reader = new FileReader();
-    reader.onload = function (ev) {
-      $('specText').value = ev.target.result;
-      $('specFile').value = f.name;
-      clearMsg();
-    };
-    reader.readAsText(f, 'utf-8');
-  });
-
-  $('btnGenerate').addEventListener('click', function () {
-    clearMsg();
-    var specText = $('specText').value.trim();
-    if (!specText) { showMsg('请先粘贴 OpenAPI JSON 或上传 spec 文件。', 'err'); return; }
-    var spec;
-    try { spec = JSON.parse(specText); }
-    catch (e) { showMsg('spec 不是合法 JSON：' + e.message, 'err'); return; }
-
-    var btn = $('btnGenerate');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> 正在生成…';
-
-    var payload = {
-      spec: spec,
-      name: $('cfgName').value.trim(),
-      slug: $('cfgSlug').value.trim(),
-      baseUrl: $('cfgBaseUrl').value.trim(),
-      allowWrite: $('cfgAllowWrite').checked,
-      headers: parseHeaders($('cfgHeaders').value),
-      timeoutMs: parseInt($('cfgTimeout').value, 10) || 15000,
-      retry: parseInt($('cfgRetry').value, 10) || 0,
-      retryDelayMs: parseInt($('cfgRetryDelay').value, 10) || 500
-    };
-    if (!payload.name) delete payload.name;
-    if (!payload.slug) delete payload.slug;
-    if (!payload.baseUrl) delete payload.baseUrl;
-
-    api('/api/generate', 'POST', payload).then(function (data) {
-      var s = data.service;
-      var url = location.origin + '/api/mcp/' + s.slug;
-      var cfg = { mcpServers: {} };
-      cfg.mcpServers[s.slug] = {
-        url: url,
-        headers: { 'X-Mcp-Key': data.apiKey },
-        transport: 'streamable-http'
-      };
-      $('outKey').textContent = data.apiKey;
-      $('outUrl').textContent = url;
-      $('outConfig').textContent = JSON.stringify(cfg, null, 2);
-      $('outToolCount').textContent = '(' + data.toolCount + ')';
-
-      var toolsHtml = '';
-      var ts = data.tools || [];
-      for (var i = 0; i < ts.length; i++) {
-        toolsHtml += '<div class="tool-item"><span class="meth ' + ts[i].method.toLowerCase() + '">' + ts[i].method + '</span>' +
-          '<span class="tname">' + escapeHtml(ts[i].name) + '</span>' +
-          '<span class="tdesc">' + escapeHtml(ts[i].path) + '</span></div>';
-      }
-      $('outTools').innerHTML = toolsHtml || '<div class="hint">该 spec 没有可用的只读工具（可尝试开启写操作）。</div>';
-
-      var auth = data.authRequirements || [];
-      if (auth.length) {
-        $('outAuth').textContent = '该 API 声明了鉴权：' + auth.map(function (a) { return a.name + ' (' + a.type + ')'; }).join('、') +
-          '。如需调用受保护接口，请在高级设置中配置相应请求头。';
-        $('outAuth').style.display = 'block';
-      } else { $('outAuth').style.display = 'none'; }
-
-      $('result').classList.add('show');
-      $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      toast('生成成功');
-    }).catch(function (e) {
-      showMsg(e.message, 'err');
-    }).finally(function () {
-      btn.disabled = false;
-      btn.textContent = '生成 MCP Server';
-    });
-  });
-
-  // 复制按钮（含动态生成的）
-  document.addEventListener('click', function (e) {
-    var el = e.target.closest('[data-copy]');
-    if (el) {
-      var id = el.getAttribute('data-copy');
-      var text = $(id) ? ($(id).textContent || $(id).value) : '';
-      writeClipboard(text).then(function (ok) { toast(ok ? '已复制' : '复制失败，请手动选中'); });
-      return;
-    }
-    var el2 = e.target.closest('[data-copy-text]');
-    if (el2) {
-      var t = el2.getAttribute('data-copy-text');
-      writeClipboard(t).then(function (ok) { toast(ok ? '已复制' : '复制失败，请手动选中'); });
-      return;
-    }
-    var pick = e.target.closest('[data-test-tool]');
-    if (pick) {
-      var svcId = pick.closest('.tester') ? pick.closest('.tester').getAttribute('data-svc-id') : null;
-      var argsBox = svcId ? $('testArgs_' + svcId) : null;
-      var selBox = svcId ? $('testToolSel_' + svcId) : null;
-      if (selBox) selBox.value = pick.getAttribute('data-test-tool');
-      if (argsBox) { argsBox.value = '{}'; argsBox.focus(); }
-      toast('已装入工具：' + pick.getAttribute('data-test-tool'));
-      return;
-    }
-    var act = e.target.closest('[data-act]');
-    if (act) {
-      var idd = act.getAttribute('data-id');
-      var kind = act.getAttribute('data-act');
-      if (kind === 'detail') { showDetail(idd); }
-      else if (kind === 'run-test') { runTest(idd); }
-      else if (kind === 'export') {
-        // export 需要 X-Owner-Key 头，<a download> 带不了，走 fetch blob。
-        fetch('/api/services/' + encodeURIComponent(idd) + '/export', { headers: { 'X-Owner-Key': ownerKey } })
-          .then(function (r) {
-            if (!r.ok) return r.json().then(function (d) { throw new Error(d.error || ('导出失败 (' + r.status + ')')); });
-            return r.blob();
-          })
-          .then(function (blob) {
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'api2mcp-export.mcp.js';
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
-            toast('已导出独立 server');
-          })
-          .catch(function (err) { showMsg(err.message, 'err'); });
-      }
-      else if (kind === 'publish') {
-        var willPublish = act.getAttribute('data-published') !== '1';
-        if (!willPublish && !confirm('取消发布？其他人将无法再从市场安装此 Server（已安装的不受影响）。')) return;
-        api('/api/services/' + encodeURIComponent(idd) + '/publish', 'POST', { published: willPublish })
-          .then(function () { toast(willPublish ? '已发布到市场' : '已取消发布'); loadServices(); })
-          .catch(function (err) { showMsg(err.message, 'err'); });
-      }
-      else if (kind === 'install') {
-        var slug = act.getAttribute('data-slug');
-        api('/api/market/' + encodeURIComponent(slug) + '/install', 'POST', {}).then(function (data) {
-          var ta = document.createElement('textarea');
-          ta.value = data.apiKey;
-          document.body.appendChild(ta); ta.select();
-          var ok = document.execCommand('copy');
-          document.body.removeChild(ta);
-          alert('安装成功！新 API Key（仅显示一次' + (ok ? '，已复制到剪贴板' : '') + '）：\n' + data.apiKey +
-            '\n\n注意：上游鉴权头未复制，请到「我的 MCP 服务 → 详情」里自行配置后再调用。');
-          switchTab('mine');
-        }).catch(function (err) { showMsg(err.message, 'err'); });
-      }
-      else if (kind === 'delete') {
-        if (!confirm('确定删除这个 MCP Server？此操作不可恢复。')) return;
-        api('/api/services/' + encodeURIComponent(idd), 'DELETE').then(function () { toast('已删除'); loadServices(); })
-          .catch(function (err) { showMsg(err.message, 'err'); });
-      } else if (kind === 'rotate') {
-        if (!confirm('重置 API Key？旧的 Key 将立即失效。')) return;
-        api('/api/services/' + encodeURIComponent(idd) + '/rotate-key', 'POST').then(function (data) {
-          var ta = document.createElement('textarea');
-          ta.value = data.apiKey;
-          document.body.appendChild(ta); ta.select();
-          var ok = document.execCommand('copy');
-          document.body.removeChild(ta);
-          prompt('新 API Key（仅显示一次' + (ok ? '，已复制到剪贴板' : '') + '），请保存：', data.apiKey);
-        }).catch(function (err) { showMsg(err.message, 'err'); });
-      }
-    }
-  });
-
-  // 初始化
-  ownerKey = getOwnerKey();
-  $('ownerLabel').textContent = '本机工作区已就绪';
-})();
-</script>
+<script type="module" src="/js/app.js"></script>
 </body>
 </html>

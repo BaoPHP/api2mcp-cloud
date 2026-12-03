@@ -83,6 +83,64 @@ function ownerHashFromReq(req) {
   return crypto.createHash('sha256').update(String(key)).digest('hex');
 }
 
+// ---------------------------------------------------------------------------
+// KPI 埋点辅助（副作用，不改变任何现有 API 响应）
+// ---------------------------------------------------------------------------
+
+// 渠道来源：优先请求体 src，其次 URL query ?src=zhihu|github|mcpso。
+// 未知来源退化为安全 token，绝不落盘邮箱 / IP / API Key。
+const KPI_SOURCES = new Set(['zhihu', 'github', 'mcpso', 'direct']);
+function srcFromReq(req, body) {
+  let v = body && body.src;
+  if (v === undefined || v === null || v === '') {
+    try { v = new URL(req.url, 'http://localhost').searchParams.get('src'); }
+    catch { v = null; }
+  }
+  if (typeof v !== 'string') return undefined;
+  const s = v.trim().toLowerCase();
+  if (KPI_SOURCES.has(s)) return s;
+  const safe = s.replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+  return safe || undefined;
+}
+
+// 前端通用上报只允许约定事件类型，避免任意写入污染事件流。
+const ALLOWED_CLIENT_EVENT_TYPES = new Set(['upgrade_intent', 'landing_visit']);
+// 基础频率限制：同一 owner 每分钟最多 10 条客户端事件，防止刷量。
+const EVENT_RATE_LIMIT = 10;
+const EVENT_RATE_WINDOW_MS = 60 * 1000;
+const eventRateBuckets = new Map();
+function eventRateAllowed(key) {
+  const now = Date.now();
+  let b = eventRateBuckets.get(key);
+  if (!b || now - b.start >= EVENT_RATE_WINDOW_MS) {
+    b = { start: now, count: 0 };
+    eventRateBuckets.set(key, b);
+  }
+  if (b.count >= EVENT_RATE_LIMIT) return false;
+  b.count += 1;
+  return true;
+}
+
+async function apiRecordEvent(req, res) {
+  const oh = ownerHashFromReq(req);
+  if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
+  const body = await readJson(req).catch(() => ({}));
+  const type = body && typeof body.type === 'string' ? body.type.trim() : '';
+  if (!ALLOWED_CLIENT_EVENT_TYPES.has(type)) {
+    return json(res, 400, { error: '不支持的事件类型' });
+  }
+  if (!eventRateAllowed(oh)) {
+    return json(res, 429, { error: '事件上报过于频繁，请稍后再试' });
+  }
+  store.appendEvent({
+    type,
+    ownerHash: oh,
+    src: srcFromReq(req, body),
+    meta: body && body.meta && typeof body.meta === 'object' ? body.meta : undefined
+  });
+  return json(res, 200, { ok: true });
+}
+
 // 密钥不落盘：存储时保留 $ENV 占位符，仅在真正发起调用时才从服务端环境变量解析。
 // 这样 services.json 里不会出现任何环境变量明文。
 function resolveHeaderEnv(headers) {
@@ -134,14 +192,21 @@ async function apiGenerate(req, res) {
   if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
 
   const body = await readJson(req);
+  const evSrc = srcFromReq(req, body);
   let spec = body.spec;
   if (typeof spec === 'string') {
     try { spec = JSON.parse(spec); }
-    catch { return json(res, 400, { error: 'spec 字符串不是合法 JSON' }); }
+    catch {
+      store.appendEvent({ type: 'generate_failed', ownerHash: oh, src: evSrc, meta: { reason: 'invalid_json' } });
+      return json(res, 400, { error: 'spec 字符串不是合法 JSON' });
+    }
   }
   let meta;
   try { meta = generator.validateSpec(spec); }
-  catch (e) { return json(res, 400, { error: e.message }); }
+  catch (e) {
+    store.appendEvent({ type: 'generate_failed', ownerHash: oh, src: evSrc, meta: { reason: 'validate_spec' } });
+    return json(res, 400, { error: e.message });
+  }
 
   const owned = store.readServices().filter(s => s.ownerHash === oh);
   if (owned.length >= FREE_QUOTA) {
@@ -196,6 +261,13 @@ async function apiGenerate(req, res) {
 
   const tools = generator.buildTools(spec, config);
   generator.log(`generated ${result.record.id} (${tools.length} tools, slug=${slug})`);
+  store.appendEvent({
+    type: 'generate_success',
+    ownerHash: oh,
+    serviceId: result.record.id,
+    src: evSrc,
+    meta: { toolCount: tools.length }
+  });
 
   return json(res, 201, {
     service: store.publicView(result.record),
@@ -268,6 +340,11 @@ async function apiPublishService(req, res, id) {
   const view = store.setPublished(id, oh, published);
   if (!view) return json(res, 404, { error: '服务不存在' });
   generator.log(`${published ? 'published' : 'unpublished'} ${id} (slug=${view.slug})`);
+  store.appendEvent({
+    type: published ? 'market_publish' : 'market_unpublish',
+    ownerHash: oh,
+    serviceId: id
+  });
   return json(res, 200, { service: view });
 }
 
@@ -288,6 +365,12 @@ async function apiInstallService(req, res, slug) {
   if (!result) return json(res, 404, { error: '市场中没有该 Server' });
   const tools = generator.buildTools(store.readSpec(result.record.id), result.record.config);
   generator.log(`installed ${slug} -> ${result.record.id} (${tools.length} tools)`);
+  store.appendEvent({
+    type: 'market_install',
+    ownerHash: oh,
+    serviceId: result.record.id,
+    meta: { fromSlug: slug, toolCount: tools.length }
+  });
   return json(res, 201, {
     service: store.publicView(result.record),
     apiKey: result.apiKeyPlain,
@@ -637,6 +720,13 @@ async function handleMcpMessage(msg, ctx) {
       // 月度调用配额闸门：超限直接拒绝，不打上游、不计入用量。
       const used = store.ownerMonthCalls(ctx.record.ownerHash);
       if (FREE_CALLS_PER_MONTH > 0 && used >= FREE_CALLS_PER_MONTH) {
+        // 最强付费意愿信号：记录配额触顶（含 ownerHash，不含任何密钥明文）。
+        store.appendEvent({
+          type: 'quota_exceeded',
+          ownerHash: ctx.record.ownerHash,
+          serviceId: ctx.record.id,
+          meta: { used, limit: FREE_CALLS_PER_MONTH }
+        });
         return mcpOk(id, {
           content: [{ type: 'text', text: JSON.stringify({
             error: 'QUOTA_EXCEEDED',
@@ -794,6 +884,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
     if (p === '/api/generate' && req.method === 'POST') return await apiGenerate(req, res);
+    if (p === '/api/events' && req.method === 'POST') return await apiRecordEvent(req, res);
     if (p === '/api/fetch-spec' && req.method === 'POST') return await apiFetchSpec(req, res);
 
     const testMatch = /^\/api\/services\/([a-zA-Z0-9]+)\/test$/.exec(p);
@@ -826,6 +917,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/health') return json(res, 200, { ok: true, version: generator.SERVER_VERSION });
+
+    // KPI 看板数据：快照脚本产物位于 DATA_DIR，经此只读路由暴露。
+    // 内容已是脱敏聚合值，不含 service id / ownerHash / 密钥 / 明细 log。
+    if (p === '/kpi-snapshot.json' && (req.method === 'GET' || req.method === 'HEAD')) {
+      try {
+        const raw = fs.readFileSync(path.join(store.DATA_DIR, 'kpi-snapshot.json'), 'utf8');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(req.method === 'HEAD' ? undefined : raw);
+      } catch {
+        return json(res, 200, {}); // 尚未生成快照：空对象让看板显示「—」
+      }
+    }
 
     // 部署诊断：只回显请求头名称与长度（不含任何值），用于排查网关是否剥离鉴权头。
     if (p === '/api/diag-headers') {

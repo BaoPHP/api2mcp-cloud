@@ -1,0 +1,39 @@
+/* 所有 @media 集中在此；断点从大到小 */
+
+/* <900px：服务卡操作换行、统计卡降 2 列 */
+@media (max-width: 899px) {
+  .svc-actions { flex-wrap: wrap; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .hero .flow { gap: var(--sp-2); }
+}
+
+/* <640px：单列、缩小 hero、折叠 owner-pill、收 padding、表格横滚 */
+@media (max-width: 640px) {
+  .wrap { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .top-inner { padding: var(--sp-3) var(--sp-4); }
+  .row, .row-3 { grid-template-columns: 1fr; }
+  .hero { padding: var(--sp-6) 0 var(--sp-5); }
+  .hero h2 { font-size: 22px; }
+  .hero p { font-size: 14px; }
+  .top-right .owner-pill { display: none; }
+  .tab { padding: 10px var(--sp-3); }
+  .card { padding: var(--sp-5); }
+  .tester select { min-width: 0; width: 100%; }
+  .tester .trow > .btn { width: 100%; }
+  .calls-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.calls { min-width: 520px; }
+  .stat-card .num { font-size: 18px; }
+  .kv { flex-wrap: wrap; }
+  .kv .val { min-width: 0; flex-basis: 100%; }
+  .secret-dialog { padding: var(--sp-5); }
+}
+
+/* <360px：服务操作 2×2 网格、copy-float 收为图标 */
+@media (max-width: 360px) {
+  .svc-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .svc-actions .btn { width: 100%; }
+  .prewrap .copy-float { font-size: 0; padding: var(--sp-1) var(--sp-2); }
+  .prewrap .copy-float::before { content: "复制"; font-size: var(--fs-aux); }
+  .stat-grid { gap: var(--sp-2); }
+  .stat-card { padding: var(--sp-2) var(--sp-3); }
+}

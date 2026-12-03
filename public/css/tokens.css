@@ -1,0 +1,59 @@
+/* 设计变量唯一定义处：颜色 / 间距 / 字号 / 圆角 / 断点 */
+:root {
+  /* 配色：1 个强调色 + 3 个语义色，其余为中性色 */
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --ink: #1a1d24;
+  --muted: #4b5563;          /* 由 #6b7280 调深，正文对比度 >= 4.5:1 */
+  --faint: #9ca3af;          /* 仅装饰（箭头/分隔线），禁止用于正文 */
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
+  --brand: #4f46e5;
+  --brand-dark: #4338ca;
+  --brand-soft: #eef2ff;
+  --ok: #0f9d58;
+  --ok-soft: #e8f5ee;
+  --ok-line: #bbf7d0;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --warn-line: #fde68a;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-line: #fecaca;
+  --code-bg: #1a1d24;
+  --code-ink: #e5e7eb;
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  /* 间距：4px baseline */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* 圆角：最大 12px，不再混用 4/8/10/20px */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* 字号 / 字重：5 档 + 4 档 */
+  --fs-h1: 26px;
+  --fs-h2: 20px;
+  --fs-h3: 16px;
+  --fs-body: 14px;
+  --fs-aux: 12px;
+  --fw-650: 650;
+  --fw-600: 600;
+  --fw-500: 500;
+  --fw-400: 400;
+
+  --content-max: 960px;
+
+  /* 响应式断点（供文档参考；@media 集中在 responsive.css） */
+  --bp-wide: 900px;
+  --bp-mid: 640px;
+  --bp-narrow: 360px;
+}

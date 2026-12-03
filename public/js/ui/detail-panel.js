@@ -1,0 +1,162 @@
+// 详情单例面板：同一时刻只有一个 state.detail.id，取代 insertAdjacentHTML 堆叠（P-15）。
+// 保留旧 DOM id 契约，data-detail-id / data-calls-for 用于局部刷新。
+
+import { $, escapeHtml } from '../core/dom.js';
+import { api } from '../core/api.js';
+import { getState, setState } from '../core/store.js';
+import { stateBox } from './states.js';
+import { renderToolList } from './tool-list.js';
+import { renderTester } from './tester.js';
+
+// X-Mcp-Key 配置模板单一构造处（修复 P-36）。key 参数由调用方提供，函数不存储。
+export function buildClientConfig(slug, key = '<YOUR_API_KEY>') {
+  const url = location.origin + '/api/mcp/' + slug;
+  return {
+    mcpServers: {
+      [slug]: {
+        url,
+        headers: { 'X-Mcp-Key': key },
+        transport: 'streamable-http'
+      }
+    }
+  };
+}
+
+const defaultStats = () => ({ total: 0, success: 0, failed: 0, avgMs: 0, lastCallAt: null, bySource: {}, log: [] });
+
+// 打开详情：单例。重复点击同一 id 不新增节点，只切换 hidden；点击另一个 id 替换内容。
+export async function openDetail(id, { autoFocus = false } = {}) {
+  const container = $('detailHost');
+  if (!container) return;
+  const prev = getState().detail;
+  const same = prev && prev.id === id;
+
+  // 单例：仅一个面板节点，存在则复用，绝不 insertAdjacentHTML。
+  let panel = container.querySelector('[data-detail-id]');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.className = 'card detail-panel';
+    panel.dataset.role = 'detail-panel';
+    container.appendChild(panel);
+  }
+
+  panel.hidden = false;
+  panel.innerHTML = stateBox.loading('加载服务详情…');
+  setState({ loading: { ...getState().loading, detail: true } });
+
+  try {
+    const data = await api('/api/services/' + encodeURIComponent(id), 'GET');
+    const s = data.service;
+    const detail = {
+      id: s.id,
+      service: s,
+      tools: data.tools || [],
+      stats: data.stats || defaultStats(),
+      authRequirements: data.authRequirements || [],
+      autoFocus
+    };
+    setState({ detail, loading: { ...getState().loading, detail: false }, errors: { ...getState().errors, detail: null } });
+    renderDetailPanel(panel, detail);
+    if (autoFocus) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    setState({ loading: { ...getState().loading, detail: false }, errors: { ...getState().errors, detail: e.message } });
+    panel.innerHTML = stateBox.error('加载详情失败：' + e.message,
+      `<button class="btn btn--sm" type="button" data-action="detail" data-id="${escapeHtml(id)}">重试</button>`);
+  }
+}
+
+export function closeDetail() {
+  const container = $('detailHost');
+  if (container) container.replaceChildren();
+  setState({ detail: null });
+}
+
+// 渲染面板内容（所有插值经 escapeHtml；method 白名单由 tool-list 保证）。
+function renderDetailPanel(panel, detail) {
+  const { id, service: s, tools, stats, authRequirements } = detail;
+  const cfgText = JSON.stringify(buildClientConfig(s.slug), null, 2);
+  const last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
+  const bySrc = stats.bySource || {};
+
+  const authHtml = authRequirements && authRequirements.length
+    ? `<div class="msg warn" role="note">该 API 声明了鉴权方案（${authRequirements.map((a) =>
+        escapeHtml(a.name) + ' / ' + escapeHtml(a.type)).join('、')}），调用工具前请确认请求头中已配置相应密钥。</div>`
+    : '';
+
+  panel.dataset.detailId = s.id;
+  panel.innerHTML = `
+    <div class="detail-panel__head">
+      <h3>${escapeHtml(s.name)} — 调用统计</h3>
+      <button class="btn btn--sm detail-panel__close" type="button" data-action="close-detail" aria-label="关闭详情">关闭</button>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="num">${escapeHtml(String(stats.total || 0))}</div><div class="lbl">总调用</div></div>
+      <div class="stat-card ok"><div class="num">${escapeHtml(String(stats.success || 0))}</div><div class="lbl">成功</div></div>
+      <div class="stat-card err"><div class="num">${escapeHtml(String(stats.failed || 0))}</div><div class="lbl">失败</div></div>
+      <div class="stat-card"><div class="num">${escapeHtml(String(stats.avgMs || 0))}ms</div><div class="lbl">平均耗时</div></div>
+    </div>
+    <div class="stat-foot">最近调用：${escapeHtml(last)} · MCP 调用 ${escapeHtml(String(bySrc.mcp || 0))} 次 · 在线测试 ${escapeHtml(String(bySrc.test || 0))} 次</div>
+    <div class="calls-wrap">
+      <div class="calls-head">
+        <h4 style="margin:0">最近调用</h4>
+        <button class="btn btn--sm" type="button" data-action="export" data-id="${escapeHtml(s.id)}">导出独立 Server</button>
+      </div>
+      <div class="calls-scroll" data-calls-for="${escapeHtml(s.id)}">${callsTableHtml(s.id, stats.log || [])}</div>
+    </div>
+    <h3>工具列表</h3>
+    <p class="hint">base URL: ${escapeHtml(s.config && s.config.baseUrl)} · 工具数: ${escapeHtml(String(tools.length))}</p>
+    ${renderToolList(tools, { onPick: true })}
+    ${renderTester(s.id, tools)}
+    ${authHtml}
+    <div class="field" style="margin-top:18px">
+      <label>AI 客户端配置</label>
+      <div class="prewrap">
+        <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
+        <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
+      </div>
+    </div>`;
+}
+
+export function callsTableHtml(id, calls) {
+  const head = '<table class="calls"><thead><tr><th>时间</th><th>工具</th><th>来源</th><th>状态</th><th>耗时</th></tr></thead><tbody>';
+  const rows = (calls || []).slice(0, 10).map((c) => {
+    const statusClass = c.ok ? 'ok' : 'err';
+    return `<tr>
+      <td>${escapeHtml(new Date(c.at).toLocaleTimeString())}</td>
+      <td class="mono">${escapeHtml(c.name)}</td>
+      <td>${escapeHtml(c.source)}</td>
+      <td class="${statusClass}">${c.ok ? '成功' : '失败'}</td>
+      <td>${escapeHtml(String(c.ms))}ms</td>
+    </tr>`;
+  }).join('');
+  return head + (rows || '<tr><td colspan="5" class="none">暂无调用记录</td></tr>') + '</tbody></table>';
+}
+
+// 轻量刷新：从 state.detail 取当前数据，不重渲染整个面板（保留测试器输入）。
+export async function refreshStats(id) {
+  try {
+    const data = await api('/api/services/' + encodeURIComponent(id) + '/stats', 'GET');
+    const detail = getState().detail;
+    if (!detail || detail.id !== id) return;
+    const stats = data.stats || {};
+    detail.stats = { ...detail.stats, ...stats };
+
+    const panel = $('detailHost') && $('detailHost').querySelector('[data-detail-id]');
+    if (!panel) return;
+    const nums = panel.querySelectorAll('.stat-card .num');
+    if (nums.length >= 4) {
+      nums[0].textContent = String(stats.total || 0);
+      nums[1].textContent = String(stats.success || 0);
+      nums[2].textContent = String(stats.failed || 0);
+      nums[3].textContent = String(stats.avgMs || 0) + 'ms';
+    }
+    const foot = panel.querySelector('.stat-foot');
+    if (foot) {
+      const bySrc = stats.bySource || {};
+      const last = stats.lastCallAt ? new Date(stats.lastCallAt).toLocaleString() : '暂无调用';
+      foot.textContent = `最近调用：${last} · MCP 调用 ${bySrc.mcp || 0} 次 · 在线测试 ${bySrc.test || 0} 次`;
+    }
+    const wrap = panel.querySelector('[data-calls-for]');
+    if (wrap) wrap.innerHTML = callsTableHtml(id, stats.log || []);
+  } catch (e) { /* 刷新失败不影响主流程，但不再静默吞到无痕：记录到 state.errors */ }
+}

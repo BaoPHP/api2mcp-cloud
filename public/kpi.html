@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>api2mcp Cloud · KPI 看板</title>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --card: #ffffff;
+    --ink: #1f2329;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --accent: #2563eb;
+    --accent-soft: #eff4ff;
+    --good: #15803d;
+    --warn: #b45309;
+    --bad: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { margin-bottom: 24px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
+  }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 16px; }
+  .star { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .star-num { font-size: 56px; font-weight: 650; line-height: 1; letter-spacing: -2px; color: var(--accent); }
+  .delta { font-size: 14px; color: var(--muted); }
+  .delta b { color: var(--ink); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .bar { height: 6px; background: var(--accent-soft); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+  .metric-label { color: var(--muted); font-size: 13px; }
+  .metric-value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .st-good { color: var(--good); }
+  .st-warn { color: var(--warn); }
+  .st-bad { color: var(--bad); }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .dash { color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 28px; }
+  @media (max-width: 600px) {
+    .wrap { padding: 20px 14px 48px; }
+    .card { padding: 18px 16px; }
+    .star-num { font-size: 44px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>api2mcp Cloud · KPI 看板</h1>
+    <div class="sub" id="subtitle">加载中…</div>
+  </header>
+
+  <section class="card">
+    <h2>北极星指标</h2>
+    <div class="star">
+      <span class="star-num" id="north-star">—</span>
+      <span class="metric-label">月度有效工作区数（近 30 天有真实 MCP 调用）</span>
+      <span class="delta" id="north-delta"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>转化漏斗</h2>
+    <table>
+      <thead><tr><th>环节</th><th class="num">数量</th><th class="num">相对上一步</th></tr></thead>
+      <tbody id="funnel"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>健康指标</h2>
+    <div class="health-grid" id="health"></div>
+    <div class="note" id="health-note"></div>
+  </section>
+
+  <section class="card">
+    <h2>渠道来源</h2>
+    <table>
+      <thead><tr><th>渠道</th><th class="num">服务生成</th><th class="num">有效工作区</th></tr></thead>
+      <tbody id="channels"></tbody>
+    </table>
+  </section>
+
+  <footer>每周手动执行 <code>node scripts/kpi-snapshot.js</code> 后刷新 · 仅展示脱敏聚合值</footer>
+</div>
+
+<script>
+(function () {
+  var DASH = '—';
+  function txt(v) { return (v === null || v === undefined || v === '') ? DASH : String(v); }
+  function pct(v) { return (v === null || v === undefined) ? DASH : String(v) + '%'; }
+  function el(id) { return document.getElementById(id); }
+
+  function render(s) {
+    var has = s && typeof s === 'object' && Object.keys(s).length > 0;
+    if (!has) {
+      el('subtitle').textContent = '尚无快照数据';
+      el('north-star').textContent = DASH;
+      el('north-delta').textContent = '';
+      el('funnel').innerHTML = '<tr><td colspan="3" class="dash">暂无数据</td></tr>';
+      el('health').innerHTML = '';
+      el('health-note').textContent = '';
+      el('channels').innerHTML = '<tr><td colspan="3" class="dash">暂无数据</td></tr>';
+      return;
+    }
+    el('subtitle').textContent = '快照时间：' + txt(s.generatedAt) + ' · 统计窗口 ' + txt(s.windowDays) + ' 天';
+
+    var ns = s.northStar || {};
+    el('north-star').textContent = txt(ns.value);
+    if (ns.prev === null || ns.prev === undefined) {
+      el('north-delta').textContent = '环比 ' + DASH + '（无上期数据）';
+    } else {
+      var d = (ns.value || 0) - ns.prev;
+      var sign = d > 0 ? '+' : '';
+      el('north-delta').innerHTML = '较上期 <b>' + sign + d + '</b>（上期 ' + ns.prev + '）';
+    }
+
+    var funnel = s.funnel || [];
+    el('funnel').innerHTML = funnel.length ? funnel.map(function (r) {
+      var conv = pct(r.conv);
+      var bar = r.conv === null || r.conv === undefined ? '' :
+        '<div class="bar"><i style="width:' + Math.min(100, Math.max(0, r.conv)) + '%"></i></div>';
+      return '<tr><td>' + txt(r.label) + '</td><td class="num">' + txt(r.value) +
+        '</td><td class="num">' + conv + bar + '</td></tr>';
+    }).join('') : '<tr><td colspan="3" class="dash">暂无数据</td></tr>';
+
+    var h = s.health || {};
+    var redline = txt(h.marketRedline).replace('ok', '正常').replace('violation', '异常');
+    var metrics = [
+      { label: '调用成功率', value: pct(h.callSuccessRate),
+        cls: h.callSuccessRate === null ? '' : (h.callSuccessRate >= 95 ? 'st-good' : (h.callSuccessRate < 90 ? 'st-bad' : 'st-warn')) },
+      { label: '平均延迟', value: h.avgMs === null || h.avgMs === undefined ? DASH : h.avgMs + ' ms',
+        cls: h.avgMs === null || h.avgMs === undefined ? '' : (h.avgMs <= 500 ? 'st-good' : 'st-warn') },
+      { label: '安全事件数', value: txt(h.securityIncidents),
+        cls: h.securityIncidents > 0 ? 'st-bad' : 'st-good' },
+      { label: '市场安全红线', value: redline,
+        cls: h.marketRedline === 'violation' ? 'st-bad' : 'st-good' }
+    ];
+    el('health').innerHTML = metrics.map(function (m) {
+      return '<div><div class="metric-label">' + m.label + '</div>' +
+        '<div class="metric-value ' + m.cls + '">' + m.value + '</div></div>';
+    }).join('');
+    el('health-note').textContent = (h.marketRedlineNote || '') + '（月托管成本需手动记账，不在此快照内）';
+
+    var channels = s.channels || [];
+    el('channels').innerHTML = channels.length ? channels.map(function (c) {
+      return '<tr><td>' + txt(c.label) + '</td><td class="num">' + txt(c.generate) +
+        '</td><td class="num">' + txt(c.activeWorkspaces) + '</td></tr>';
+    }).join('') : '<tr><td colspan="3" class="dash">暂无数据</td></tr>';
+  }
+
+  fetch('./kpi-snapshot.json', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(render)
+    .catch(function () { render(null); });
+})();
+</script>
+</body>
+</html>

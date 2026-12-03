@@ -1,0 +1,174 @@
+/* generate / mine / market / tester / stats / calls-table / secret-dialog */
+
+/* ---- 生成结果 ---- */
+.result { margin-top: 26px; }
+.result__actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-4); }
+
+/* ---- 我的服务 ---- */
+.quota-bar {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 13px; color: var(--muted);
+  margin-bottom: var(--sp-4);
+}
+.quota-track {
+  flex: 1; max-width: 200px; height: 6px;
+  background: var(--line); border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.quota-fill {
+  height: 100%; background: var(--brand);
+  border-radius: var(--radius-sm);
+  transition: width .3s;
+}
+.quota-fill--danger { background: var(--danger); }
+
+.svc {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-5);
+  margin-bottom: var(--sp-4);
+}
+.svc.is-new { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(79, 70, 229, .12); }
+.svc-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--sp-3); flex-wrap: wrap;
+}
+.svc-name { font-size: 15px; font-weight: var(--fw-600); margin-bottom: var(--sp-1); }
+.svc-meta { font-size: var(--fs-aux); color: var(--muted); }
+.svc-meta .badge { margin-right: var(--sp-2); }
+.svc-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.svc-url {
+  font-family: var(--mono); font-size: var(--fs-aux); color: var(--brand);
+  background: var(--brand-soft);
+  padding: var(--sp-2) 10px;
+  border-radius: var(--radius-sm);
+  margin-top: var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2);
+}
+.svc-url .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svc-publish-note {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-aux);
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+/* ---- 详情单例面板 ---- */
+.detail-panel { margin-top: var(--sp-4); }
+.detail-panel__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-3); flex-wrap: wrap;
+}
+.detail-panel__close { flex: none; }
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: var(--sp-1) 0 var(--sp-5);
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3) var(--sp-4);
+}
+.stat-card .num {
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  font-family: var(--mono);
+  line-height: 1.2;
+}
+.stat-card .lbl { font-size: 11px; color: var(--muted); margin-top: var(--sp-1); }
+.stat-card.ok .num { color: #15803d; }
+.stat-card.err .num { color: #b91c1c; }
+.stat-foot { font-size: 11px; color: var(--muted); margin: -8px 0 var(--sp-5); }
+
+.calls-wrap { margin-top: var(--sp-3); }
+.calls-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-3); margin-bottom: var(--sp-2); flex-wrap: wrap;
+}
+.calls-scroll { width: 100%; overflow-x: auto; }
+table.calls { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.calls th {
+  text-align: left; color: var(--muted); font-weight: var(--fw-500);
+  padding: var(--sp-2); border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+table.calls td { padding: var(--sp-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.calls td.none { color: var(--muted); text-align: center; padding: 14px; }
+table.calls .mono { font-family: var(--mono); }
+
+/* ---- 在线测试器 ---- */
+.tester {
+  margin-top: var(--sp-5);
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-5);
+}
+.tester h4 { font-size: var(--fs-body); margin-bottom: var(--sp-1); }
+.tester .hint2 { color: var(--muted); font-size: var(--fs-aux); margin-bottom: var(--sp-3); }
+.tester .trow {
+  display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center;
+  margin-bottom: var(--sp-3);
+}
+.tester select { flex: 1; min-width: 200px; }
+.tester textarea { min-height: 90px; }
+.tester .result-box { margin-top: var(--sp-3); }
+.tester .result-box pre.code { max-height: 320px; overflow: auto; }
+.tester__error { color: var(--danger); font-size: var(--fs-aux); margin-top: var(--sp-2); }
+.test-meta { font-size: var(--fs-aux); margin-bottom: var(--sp-2); }
+.test-meta .ok { color: var(--ok); font-weight: var(--fw-600); }
+.test-meta .err { color: var(--danger); font-weight: var(--fw-600); }
+
+/* ---- 市场 ---- */
+.market-card { margin-bottom: var(--sp-3); }
+.market-card__head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: var(--sp-3); flex-wrap: wrap;
+}
+.market-card__body { min-width: 0; }
+.market-card__name { font-weight: var(--fw-600); font-size: 15px; margin-bottom: var(--sp-1); }
+.market-card__meta { font-size: 11px; color: var(--muted); margin-top: var(--sp-2); }
+.market-card__tools { font-size: var(--fs-aux); color: var(--muted); margin-top: 10px; }
+.market-card__tools code {
+  background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--sp-1); margin-right: var(--sp-1);
+}
+
+/* ---- 一次性密钥对话框 ---- */
+.secret-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(26, 29, 36, .48);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--sp-5);
+  z-index: 100;
+}
+.secret-dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-6);
+  width: 100%;
+  max-width: 480px;
+  box-shadow: 0 12px 40px rgba(26, 29, 36, .16);
+}
+.secret-dialog h3 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-3); }
+.secret-dialog__key {
+  font-family: var(--mono);
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3);
+  word-break: break-all;
+  user-select: all;
+  margin-bottom: var(--sp-3);
+}
+.secret-dialog__note { font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-5); }
+.secret-dialog__actions { display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap; }
