@@ -72,7 +72,9 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'
 async function req(path, opts = {}) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (token) headers['X-Admin-Token'] = token;
-  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  const fetchOpts = Object.assign({}, opts, { headers });
+  if (fetchOpts.body !== undefined) fetchOpts.body = JSON.stringify(fetchOpts.body);
+  const r = await fetch(path, fetchOpts);
   const t = await r.text();
   let d = {}; try { d = JSON.parse(t); } catch {}
   return { status: r.status, data: d };

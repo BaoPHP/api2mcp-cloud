@@ -142,6 +142,8 @@ async function main() {
   const serverJs2 = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   ok('运维页存在', adminHtml.indexOf('运维看板') !== -1 && adminHtml.indexOf('/api/admin/overview') !== -1);
   ok('服务端注册运维路由', serverJs2.indexOf("p === '/admin'") !== -1 && serverJs2.indexOf('/api/admin/setup') !== -1);
+  // 回归：admin.html 的 req 必须对 body 做 JSON.stringify（曾漏掉导致 setup 报"口令长度"误错）
+  ok('运维页请求体序列化', adminHtml.indexOf('fetchOpts.body = JSON.stringify(fetchOpts.body)') !== -1);
 
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
