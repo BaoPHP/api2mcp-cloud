@@ -55,9 +55,10 @@ npm run test:market   # 25 项市场发布/目录/一键安装 + 密钥不泄露
 npm run test:kpi      # 46 项 KPI 埋点与事件白名单
 npm run test:billing  # 29 项影子计费聚合与脱敏
 npm run test:frontend # 20 项前端反馈层与 onboarding（DOM stub 真执行）
+npm run test:ratelimit # 12 项事件限流器（窗口限流/过期清理/硬上限淘汰）
 ```
 
-全部 7 套共 **254/254 PASS**。
+全部 8 套共 **266/266 PASS**。
 
 覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、**调用统计与最近调用记录**、**月度配额（阻断/不计用量/跨月重置）**、**URL 拉取 SSRF 防护**、**导出独立 server 并真实 stdio 握手调用**、**市场发布/目录/一键安装（密钥不泄露）**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
 
