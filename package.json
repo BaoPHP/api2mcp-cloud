@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "test:parsing": "node test/parsing-accuracy.js",
+    "test:protocol": "node test/protocol-and-testbench.js"
   },
   "license": "MIT",
   "engines": {
