@@ -110,8 +110,31 @@
       <div class="card card--success">
         <h3><span class="step-badge" aria-hidden="true">✓</span>生成成功</h3>
         <p class="hint">把下面的配置复制到你的 AI 客户端，即可让智能体调用这个 MCP Server。</p>
-        <div class="result__actions">
-          <button class="btn btn--primary btn--sm" type="button" data-action="test-generated">在线测试此服务</button>
+        <div class="onboard" aria-label="接入三步引导">
+          <div class="onboard__step">
+            <span class="onboard__n" aria-hidden="true">1</span>
+            <div class="onboard__body">
+              <div class="onboard__title">复制 API Key</div>
+              <p class="onboard__desc">仅显示这一次，请立即保存</p>
+              <button class="btn btn--sm" type="button" data-action="copy" data-copy-source="outKey">复制 Key</button>
+            </div>
+          </div>
+          <div class="onboard__step">
+            <span class="onboard__n" aria-hidden="true">2</span>
+            <div class="onboard__body">
+              <div class="onboard__title">配置 AI 客户端</div>
+              <p class="onboard__desc">把下方 JSON 存入客户端的 mcp 配置</p>
+              <button class="btn btn--sm" type="button" data-action="copy" data-copy-source="outConfig">复制配置</button>
+            </div>
+          </div>
+          <div class="onboard__step">
+            <span class="onboard__n" aria-hidden="true">3</span>
+            <div class="onboard__body">
+              <div class="onboard__title">在线验证</div>
+              <p class="onboard__desc">不装客户端也能先跑通一个工具</p>
+              <button class="btn btn--sm btn--primary" type="button" data-action="test-generated">在线测试</button>
+            </div>
+          </div>
         </div>
         <div class="key-box">
           <div class="k-title">注意：API Key 仅显示这一次，请立即保存</div>
@@ -159,7 +182,7 @@
   </footer>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="toast__text" id="toastText"></span><button class="toast__close" id="toastClose" type="button" aria-label="关闭提示">×</button></div>
 
 <script type="module" src="/js/app.js"></script>
 </body>

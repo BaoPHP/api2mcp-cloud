@@ -1,0 +1,115 @@
+// 反馈层前端行为测试：用最小 DOM stub 真正执行 core/notify.js，验证
+// 错误提示同时弹 toast、按语义分级停留、关闭按钮可关闭、顶部内联消息保留。
+// 零依赖，node test/frontend-feedback.js 直接运行。
+
+'use strict';
+
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+let pass = 0, fail = 0;
+function ok(name, cond, detail) {
+  if (cond) { pass++; console.log('PASS ' + name); }
+  else { fail++; console.log('FAIL ' + name + (detail !== undefined ? ' | ' + detail : '')); }
+}
+
+// ---- 最小 DOM stub ----
+function makeEl(id) {
+  const classes = new Set();
+  return {
+    id,
+    textContent: '',
+    hidden: false,
+    dataset: {},
+    className: '',
+    classList: {
+      add(...c) { c.forEach((x) => classes.add(x)); },
+      remove(...c) { c.forEach((x) => classes.delete(x)); },
+      contains(c) { return classes.has(c); }
+    },
+    _classes: classes,
+    _listeners: {},
+    addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
+    click() { (this._listeners.click || []).forEach((fn) => fn({ stopPropagation() {} })); }
+  };
+}
+
+const nodes = {
+  toast: makeEl('toast'),
+  toastText: makeEl('toastText'),
+  toastClose: makeEl('toastClose'),
+  msg: makeEl('msg')
+};
+global.document = {
+  getElementById(id) { return nodes[id] || null; },
+  createElement() { return makeEl('created'); },
+  createTextNode(t) { return { textContent: t }; }
+};
+
+// 捕获 setTimeout 延时，避免真实等待 6.5 秒。
+const timers = [];
+const realSetTimeout = global.setTimeout;
+const realClearTimeout = global.clearTimeout;
+global.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+global.clearTimeout = () => {};
+
+async function main() {
+  const url = pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'core', 'notify.js')).href;
+  const mod = await import(url);
+
+  // 1) 错误提示：顶部内联 + toast 双通道
+  mod.showMsg('上游返回 500，请稍后重试', 'err');
+  ok('showMsg 保留顶部内联消息', nodes.msg.hidden === false && nodes.msg.textContent === '上游返回 500，请稍后重试');
+  ok('showMsg 顶部带 err 语义类', nodes.msg.classList.contains('err'));
+  ok('showMsg 同时显示 toast', nodes.toast.classList.contains('show'));
+  ok('toast 写入独立文本节点', nodes.toastText.textContent === '上游返回 500，请稍后重试');
+  ok('toast 带 err 类型标记', nodes.toast.dataset.type === 'err');
+
+  // 2) 停留时长分级：err 6500ms > warn 4500ms > ok 2000ms
+  const errMs = timers.length ? timers[timers.length - 1].ms : -1;
+  mod.notify('注意', 'warn');
+  const warnMs = timers.length ? timers[timers.length - 1].ms : -1;
+  mod.notify('已复制', 'ok');
+  const okMs = timers.length ? timers[timers.length - 1].ms : -1;
+  ok('错误停留时长 6500ms', errMs === 6500, errMs);
+  ok('警告停留时长 4500ms', warnMs === 4500, warnMs);
+  ok('成功停留时长 2000ms', okMs === 2000, okMs);
+  ok('错误停留长于成功', errMs > okMs);
+
+  // 3) 关闭按钮生效
+  mod.showMsg('可关闭的错误', 'err');
+  ok('关闭前 toast 可见', nodes.toast.classList.contains('show'));
+  nodes.toastClose.click();
+  ok('点击关闭按钮后 toast 隐藏', !nodes.toast.classList.contains('show'));
+
+  // 4) 再次 showMsg 可重新显示（关闭状态不粘滞）
+  mod.showMsg('再次错误', 'err');
+  ok('关闭后可再次弹出', nodes.toast.classList.contains('show'));
+  ok('最新消息覆盖旧文本', nodes.toastText.textContent === '再次错误');
+
+  // 5) onboarding 三步引导：结构 / 动作 / 样式齐全
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  const viewsCss = fs.readFileSync(path.join(root, 'public', 'css', 'views.css'), 'utf8');
+  const respCss = fs.readFileSync(path.join(root, 'public', 'css', 'responsive.css'), 'utf8');
+  ok('引导条存在', html.indexOf('class="onboard"') !== -1);
+  ok('引导三步齐全', ['复制 API Key', '配置 AI 客户端', '在线验证'].every((t) => html.indexOf(t) !== -1));
+  ok('复制 Key 动作复用', html.indexOf('data-copy-source="outKey"') !== -1);
+  ok('复制配置动作复用', html.indexOf('data-copy-source="outConfig"') !== -1);
+  ok('在线测试动作复用', html.indexOf('data-action="test-generated"') !== -1);
+  ok('引导条样式存在', viewsCss.indexOf('.onboard {') !== -1);
+  ok('引导条移动端单列', /\.onboard \{ grid-template-columns: 1fr; \}/.test(respCss));
+
+  console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
+  global.setTimeout = realSetTimeout;
+  global.clearTimeout = realClearTimeout;
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch((e) => {
+  global.setTimeout = realSetTimeout;
+  global.clearTimeout = realClearTimeout;
+  console.error('测试异常：', e);
+  process.exit(1);
+});

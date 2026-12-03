@@ -4,6 +4,22 @@
 .result { margin-top: var(--sp-4); }
 .result__actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-3); }
 
+/* 生成成功后的三步接入引导：降低"生成完不知道下一步"的流失 */
+.onboard {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3);
+  margin: var(--sp-4) 0; padding: var(--sp-3);
+  background: var(--brand-soft); border: 1px solid #c7d2fe; border-radius: var(--radius-md);
+}
+.onboard__step { display: flex; gap: var(--sp-2); min-width: 0; }
+.onboard__n {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--brand); color: #fff; font-size: 11px; font-weight: 700;
+}
+.onboard__body { min-width: 0; }
+.onboard__title { font-size: 12.5px; font-weight: var(--fw-600); color: var(--ink); line-height: 1.4; }
+.onboard__desc { margin: 2px 0 var(--sp-2); font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+
 /* ---- 我的服务 ---- */
 .quota-bar {
   display: flex; align-items: center; gap: 10px;

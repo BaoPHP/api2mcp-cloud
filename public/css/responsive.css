@@ -6,6 +6,7 @@
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
   .hero { align-items: flex-start; }
   .hero .flow { gap: var(--sp-2); }
+  .onboard { grid-template-columns: 1fr; }
 }
 
 /* <640px：单列、缩小 hero、折叠 owner-pill、收 padding、表格横滚 */

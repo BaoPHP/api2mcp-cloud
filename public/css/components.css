@@ -291,14 +291,26 @@ pre.code {
 
 .toast {
   position: fixed; bottom: var(--sp-6); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--sp-3);
   background: var(--ink); color: #fff;
-  padding: 10px 18px; border-radius: var(--radius-md);
-  font-size: 13px; opacity: 0; pointer-events: none;
-  transition: opacity .2s; z-index: 99;
-  box-shadow: var(--shadow-md);
-  max-width: calc(100vw - 32px); text-align: center;
+  padding: 11px 14px 11px 16px; border-radius: var(--radius-md);
+  font-size: 13px; line-height: 1.5; opacity: 0; pointer-events: none;
+  transition: opacity .2s, transform .2s; z-index: 99;
+  box-shadow: var(--shadow-lg);
+  width: max-content; max-width: min(560px, calc(100vw - 32px)); text-align: left;
 }
-.toast.show { opacity: 1; }
+.toast.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+.toast:not(.show) { transform: translateX(-50%) translateY(8px); }
+.toast__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast__close {
+  flex: none; background: transparent; border: 0; color: inherit;
+  font-size: 18px; line-height: 1; padding: 0 2px; cursor: pointer; opacity: .75;
+}
+.toast__close:hover { opacity: 1; }
+/* 语义色：错误红、警告琥珀，成功沿用深色；左侧色条强化可读层级 */
+.toast[data-type="err"] { background: var(--danger); border-left: 4px solid #fca5a5; }
+.toast[data-type="warn"] { background: var(--warn); border-left: 4px solid #fcd34d; }
+.toast[data-type="ok"] { border-left: 4px solid #818cf8; }
 
 .setup-mask {
   background: var(--surface); border: 1px solid var(--line);
