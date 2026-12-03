@@ -13,6 +13,8 @@
 - **用户隔离**：owner key 存浏览器本地，管理 API 按 owner 哈希隔离
 - **真实调用能力**：上游鉴权头、超时、5xx/429 指数退避、结构化错误解析
 - **在线测试**：浏览器里直接对生成的端点逻辑发起真实调用，附最近调用记录
+- **三步接入引导**：生成成功后页面给出「复制 Key → 配置 AI 客户端 → 在线验证」三步操作，照着点即可跑通第一笔调用
+- **即时反馈**：生成失败等操作错误以浮层 toast 提示，任意滚动位置都能看到，不会因按钮在长表单底部而漏看
 - **MCP 市场**：把自己的 Server 发布到公开市场，其他人一键安装到自己的工作区（新 API Key、上游密钥不复制）
 - **导出独立 server**：把 Cloud 构建好的服务一键下载为自包含 stdio MCP server（内联 spec + 配置 + 生成器，零依赖）
 - **零依赖**：仅用 Node 内置模块，单进程提供管理界面 + API + MCP 端点
@@ -46,11 +48,16 @@ node server.js
 ## 测试
 
 ```bash
-npm test              # 84 项核心端到端测试
+npm test              # 86 项核心端到端测试
 npm run test:parsing  # 25 项 OpenAPI 解析准确性（5 个复杂 spec）
 npm run test:protocol # 23 项 MCP 协议握手 + 在线测试台 30 秒可用性
 npm run test:market   # 25 项市场发布/目录/一键安装 + 密钥不泄露安全红线
+npm run test:kpi      # 46 项 KPI 埋点与事件白名单
+npm run test:billing  # 29 项影子计费聚合与脱敏
+npm run test:frontend # 20 项前端反馈层与 onboarding（DOM stub 真执行）
 ```
+
+全部 7 套共 **254/254 PASS**。
 
 覆盖：生成、鉴权隔离、MCP 握手、tools/list、真实 HTTP 调用、**在线测试 API**、**调用统计与最近调用记录**、**月度配额（阻断/不计用量/跨月重置）**、**URL 拉取 SSRF 防护**、**导出独立 server 并真实 stdio 握手调用**、**市场发布/目录/一键安装（密钥不泄露）**、密钥不落盘、密钥轮换、删除、额度、UTF-8 校验。
 
