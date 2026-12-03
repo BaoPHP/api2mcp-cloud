@@ -385,6 +385,18 @@ async function main() {
       body: { name: 'Renamed E2E' }
     });
     assert(r.status === 200 && r.json.service.name === 'Renamed E2E', '更新服务名称成功');
+    // 回归：config 类字段更新必须写进 record.config（运行时只读 config 子对象）
+    r = await request(port, 'PUT', '/api/services/' + serviceId, {
+      headers: HA,
+      body: { baseUrl: 'http://127.0.0.1:' + mockPort + '/v9', category: 'data' }
+    });
+    assert(r.status === 200, '更新 baseUrl/category 返回 200');
+    r = await request(port, 'GET', '/api/services/' + serviceId, { headers: HA });
+    assert(r.json.service.config.baseUrl === 'http://127.0.0.1:' + mockPort + '/v9',
+      'PUT baseUrl 生效（写入 config 而非顶层），实际=' + r.json.service.config.baseUrl);
+    assert(r.json.service.config.category === 'data', 'PUT category 生效（写入 config）');
+    r = await request(port, 'PUT', '/api/services/' + serviceId, { headers: HA, body: { category: 'bogus' } });
+    assert(r.status === 400, '非法 category 被拒 400');
 
     // 密钥轮换
     r = await request(port, 'POST', '/api/services/' + serviceId + '/rotate-key', { headers: HA });

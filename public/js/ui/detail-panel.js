@@ -8,6 +8,7 @@ import { getState, setState } from '../core/store.js';
 import { stateBox } from './states.js';
 import { renderToolList } from './tool-list.js';
 import { renderTester } from './tester.js';
+import { notify } from '../core/notify.js';
 
 // X-Mcp-Key 配置模板单一构造处（修复 P-36）。key 参数由调用方提供，函数不存储。
 export function buildClientConfig(slug, key = '<YOUR_API_KEY>') {
@@ -113,6 +114,17 @@ function renderDetailPanel(panel, detail) {
       <h3>${escapeHtml(s.name)} — 调用统计</h3>
       <button class="btn btn--sm detail-panel__close" type="button" data-action="close-detail" aria-label="关闭详情">关闭</button>
     </div>
+    <div class="detail-cat-row">
+      <label for="cat_${escapeHtml(s.id)}">市场分类</label>
+      <select id="cat_${escapeHtml(s.id)}">
+        <option value="data">数据</option>
+        <option value="dev">开发工具</option>
+        <option value="ecommerce">电商</option>
+        <option value="finance">金融</option>
+        <option value="other">其他</option>
+      </select>
+      <span class="hint hint--aux">分类会显示在市场筛选中；默认「其他」。</span>
+    </div>
     <div class="stat-grid">
       <div class="stat-card"><div class="num">${escapeHtml(String(stats.total || 0))}</div><div class="lbl">总调用</div></div>
       <div class="stat-card ok"><div class="num">${escapeHtml(String(stats.success || 0))}</div><div class="lbl">成功</div></div>
@@ -141,11 +153,33 @@ function renderDetailPanel(panel, detail) {
         <label>AI 客户端配置</label>
         <p class="hint hint--aux">配置里的 <code>&lt;YOUR_API_KEY&gt;</code> 是占位符：请替换为安装/生成时保存的 API Key；若未保存，点「重置 Key」生成新的（旧 Key 立即失效）。</p>
         <div class="prewrap">
-          <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
-          <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
+        <button class="copy-float" type="button" data-action="copy" data-copy-source="detailConfig_${escapeHtml(s.id)}" aria-label="复制客户端配置 JSON">复制 JSON</button>
+        <pre class="code" id="detailConfig_${escapeHtml(s.id)}">${escapeHtml(cfgText)}</pre>
         </div>
       </div>
     </details>`;
+
+  // 分类下拉：回填当前值，change 时保存到 config.category
+  const catSel = panel.querySelector('select[id^="cat_"]');
+  if (catSel) {
+    catSel.value = (s.config && s.config.category) || 'other';
+    catSel.addEventListener('change', async () => {
+      catSel.disabled = true;
+      try {
+        await api('/api/services/' + encodeURIComponent(s.id), 'PUT', { category: catSel.value });
+        const d = getState().detail;
+        if (d && d.id === s.id && d.service) {
+          d.service.config = Object.assign({}, d.service.config, { category: catSel.value });
+        }
+        notify('分类已更新为「' + catSel.options[catSel.selectedIndex].text + '」');
+      } catch (e) {
+        notify('分类更新失败：' + e.message, 'warn');
+        catSel.value = (s.config && s.config.category) || 'other';
+      } finally {
+        catSel.disabled = false;
+      }
+    });
+  }
 }
 
 export function callsTableHtml(id, calls) {

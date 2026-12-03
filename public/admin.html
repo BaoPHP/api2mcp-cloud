@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>api2mcp Cloud — 运维看板</title>
+<link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/layout.css"><link rel="stylesheet" href="/css/components.css">
+<style>
+  body { background: var(--bg); }
+  .admin-wrap { max-width: 1080px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-8); }
+  .admin-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-5); }
+  .admin-head h1 { font-size: var(--fs-h1); font-weight: var(--fw-650); }
+  .admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); }
+  .admin-card h2 { font-size: var(--fs-h3); font-weight: var(--fw-600); margin-bottom: var(--sp-3); }
+  .auth-box { max-width: 400px; margin: 12vh auto; }
+  .auth-box input { width: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); font-size: var(--fs-body); margin-bottom: var(--sp-3); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); }
+  .kpi { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); }
+  .kpi .num { font-size: 22px; font-weight: var(--fw-650); }
+  .kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 2px; }
+  table.admin { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.admin th { text-align: left; color: var(--muted); font-weight: var(--fw-500); padding: var(--sp-2); border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  table.admin td { padding: var(--sp-2); border-bottom: 1px solid var(--line); }
+  table.admin .mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-size: 11px; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.dim { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .err-box { background: var(--danger-soft); border: 1px solid var(--danger-line); color: var(--danger); border-radius: var(--radius-md); padding: var(--sp-2) var(--sp-3); font-size: 12.5px; margin-bottom: var(--sp-3); }
+  @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .admin-wrap { padding: var(--sp-4); } }
+</style>
+</head>
+<body>
+<div class="admin-wrap">
+  <div class="admin-head">
+    <h1>运维看板</h1>
+    <button class="btn btn--sm btn--quiet" id="btnLogout" hidden>退出</button>
+  </div>
+
+  <!-- 登录/设置 -->
+  <div class="admin-card auth-box" id="authBox">
+    <h2 id="authTitle">设置运维口令</h2>
+    <p class="hint" style="margin-bottom:12px" id="authHint">首次使用：设置一个口令（8 位以上），用于保护运维数据。</p>
+    <div class="err-box" id="authErr" hidden></div>
+    <input type="password" id="pw" placeholder="口令（至少 8 位）" autocomplete="current-password">
+    <button class="btn btn--primary btn--block" id="btnAuth" type="button">进入</button>
+    <p class="hint hint--aux" style="margin-top:10px">提示：本页数据仅限运维者；ownerHash 只显示 8 位前缀，不包含任何 API Key。</p>
+  </div>
+
+  <!-- 看板 -->
+  <div id="dashboard" hidden>
+    <div class="admin-card">
+      <h2>总览</h2>
+      <div class="kpi-grid" id="kpiGrid"></div>
+    </div>
+    <div class="admin-card">
+      <h2>扩容登记（upgrade_intent）</h2>
+      <p class="hint" style="margin-bottom:10px">用户点击「额度不够？申请更多」产生的登记，按工作区聚合。</p>
+      <div id="intentBox"></div>
+    </div>
+    <div class="admin-card">
+      <h2>服务明细（脱敏）</h2>
+      <div class="calls-scroll" id="svcBox" style="overflow-x:auto"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+let token = sessionStorage.getItem('a2m_admin_token') || '';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function req(path, opts = {}) {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  if (token) headers['X-Admin-Token'] = token;
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  const t = await r.text();
+  let d = {}; try { d = JSON.parse(t); } catch {}
+  return { status: r.status, data: d };
+}
+
+function showAuth(title, hint) {
+  $('authBox').hidden = false;
+  $('dashboard').hidden = true;
+  $('authTitle').textContent = title;
+  $('authHint').textContent = hint;
+  $('btnAuth').textContent = title.indexOf('设置') === 0 ? '设置并进入' : '进入';
+}
+
+function fmtTime(iso) { return iso ? new Date(iso).toLocaleString() : '—'; }
+
+function renderDashboard(d) {
+  sessionStorage.setItem('a2m_admin_token', token);
+  $('authBox').hidden = true;
+  $('dashboard').hidden = false;
+  $('btnLogout').hidden = false;
+  const t = d.totals || {};
+  const kpis = [
+    ['服务总数', t.services], ['已发布', t.published],
+    ['本月调用', t.monthCalls + ' / ' + (t.month || '')], ['累计调用', t.totalCalls],
+    ['生成成功', t.generateOk], ['生成失败', t.generateFailed],
+    ['市场安装', t.marketInstalls], ['配额触顶', t.quotaExceeded],
+    ['扩容登记', t.upgradeIntents], ['登记工作区', t.intentOwners]
+  ];
+  $('kpiGrid').innerHTML = kpis.map(([l, v]) =>
+    `<div class="kpi"><div class="num">${esc(v)}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+
+  const rows = d.intents || [];
+  $('intentBox').innerHTML = rows.length
+    ? `<table class="admin"><thead><tr><th>工作区</th><th>次数</th><th>最近登记</th><th>渠道</th></tr></thead><tbody>${
+        rows.map((r) => `<tr><td class="mono">${esc(r.owner)}…</td><td>${esc(r.count)}</td><td>${esc(fmtTime(r.lastAt))}</td><td>${esc(r.src)}</td></tr>`).join('')
+      }</tbody></table>`
+    : '<p class="hint">暂无登记。用户点击「额度不够？申请更多」后会出现在这里。</p>';
+
+  const svcs = d.services || [];
+  $('svcBox').innerHTML = svcs.length
+    ? `<table class="admin"><thead><tr><th>名称</th><th>slug</th><th>分类</th><th>状态</th><th>工作区</th><th>本月</th><th>累计</th><th>创建</th></tr></thead><tbody>${
+        svcs.map((s) => `<tr>
+          <td>${esc(s.name)}</td><td class="mono">${esc(s.slug)}</td>
+          <td>${esc(s.category)}</td>
+          <td>${s.official ? '<span class="pill dim">官方</span>' : (s.published ? '<span class="pill ok">已发布</span>' : '<span class="pill dim">未发布</span>')}</td>
+          <td class="mono">${esc(s.owner)}…</td>
+          <td>${esc(s.monthCalls)}</td><td>${esc(s.totalCalls)}</td><td>${esc(s.createdAt)}</td>
+        </tr>`).join('')
+      }</tbody></table>`
+    : '<p class="hint">暂无用户服务。</p>';
+}
+
+async function boot() {
+  const st = await req('/api/admin/status');
+  const configured = !!(st.data && st.data.configured);
+  if (token) {
+    const r = await req('/api/admin/overview');
+    if (r.status === 200) { renderDashboard(r.data); return; }
+    token = ''; sessionStorage.removeItem('a2m_admin_token');
+  }
+  showAuth(configured ? '运维登录' : '设置运维口令',
+    configured ? '输入运维口令查看数据。' : '首次使用：设置一个口令（8 位以上），用于保护运维数据。');
+}
+
+$('btnAuth').addEventListener('click', async () => {
+  const pw = $('pw').value;
+  $('authErr').hidden = true;
+  const configured = (await req('/api/admin/status')).data.configured;
+  const r = configured
+    ? await req('/api/admin/login', { method: 'POST', body: { password: pw } })
+    : await req('/api/admin/setup', { method: 'POST', body: { password: pw } });
+  if (r.status !== 200) {
+    $('authErr').textContent = (r.data && r.data.error) || '操作失败';
+    $('authErr').hidden = false;
+    return;
+  }
+  if (r.data.token) token = r.data.token;
+  const ov = await req('/api/admin/overview');
+  if (ov.status === 200) renderDashboard(ov.data);
+  else { $('authErr').textContent = (ov.data && ov.data.error) || '获取数据失败'; $('authErr').hidden = false; }
+});
+
+$('btnLogout').addEventListener('click', async () => {
+  await req('/api/admin/logout', { method: 'POST' });
+  token = ''; sessionStorage.removeItem('a2m_admin_token');
+  location.reload();
+});
+
+$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnAuth').click(); });
+
+boot();
+</script>
+</body>
+</html>

@@ -17,6 +17,7 @@ const dns = require('dns').promises;
 const generator = require('./lib/generator');
 const store = require('./lib/store');
 const auth = require('./lib/auth');
+const admin = require('./lib/admin');
 const { createLimiter } = require('./lib/rate-limit');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -194,6 +195,42 @@ async function apiMe(req, res) {
     authenticated: true,
     account: acct ? auth.accountPublic(acct) : null
   });
+}
+
+// ---------------------------------------------------------------------------
+// 运维端（/admin）：口令保护的数据查看。sharecode 门禁是第一层防护。
+// ---------------------------------------------------------------------------
+
+const adminLoginLimiter = createLimiter({ limit: 8, windowMs: 5 * 60 * 1000 });
+
+async function apiAdminSetup(req, res) {
+  const body = await readJson(req).catch(() => ({}));
+  const result = admin.setupPassword(body && body.password);
+  if (result.error) return json(res, 400, { error: result.error });
+  return json(res, 200, { ok: true });
+}
+
+async function apiAdminLogin(req, res) {
+  const body = await readJson(req).catch(() => ({}));
+  if (!adminLoginLimiter.allow('admin-login')) return json(res, 429, { error: '尝试过于频繁，请稍后再试' });
+  const result = admin.login(body && body.password);
+  if (result.error) return json(res, 401, { error: result.error });
+  return json(res, 200, { token: result.token, maxAge: result.maxAge });
+}
+
+async function apiAdminLogout(req, res) {
+  admin.logout((req.headers['x-admin-token'] || ''));
+  return json(res, 200, { ok: true });
+}
+
+async function apiAdminOverview(req, res) {
+  const token = req.headers['x-admin-token'];
+  if (!admin.verifyToken(token)) return json(res, 401, { error: '未登录或会话已过期' });
+  return json(res, 200, admin.buildOverview());
+}
+
+async function apiAdminStatus(req, res) {
+  return json(res, 200, { configured: admin.isConfigured() });
 }
 
 async function apiRecordEvent(req, res) {
@@ -379,11 +416,23 @@ async function apiUpdateService(req, res, id) {
   const record = store.getService(id);
   if (!record || record.ownerHash !== oh) return json(res, 404, { error: '服务不存在' });
   const body = await readJson(req);
+  // config 类字段必须合并进 record.config（运行时 buildTools/runtimeConfig 只读 config），
+  // 顶层合并会让"更新 baseUrl/headers 不生效"——此前的存量 bug，此处修复。
+  const CONFIG_KEYS = ['allowWrite', 'baseUrl', 'retry', 'retryDelayMs', 'timeoutMs', 'headers', 'category'];
   const patch = {};
-  for (const key of ['name', 'allowWrite', 'baseUrl', 'retry', 'retryDelayMs', 'timeoutMs', 'headers']) {
-    if (body[key] !== undefined) patch[key] = body[key];
+  const configPatch = {};
+  for (const key of ['name'].concat(CONFIG_KEYS)) {
+    if (body[key] === undefined) continue;
+    if (CONFIG_KEYS.includes(key)) configPatch[key] = body[key];
+    else patch[key] = body[key];
   }
-  if (patch.baseUrl && !/^https?:\/\//i.test(patch.baseUrl)) return json(res, 400, { error: 'baseUrl 无效' });
+  if (configPatch.baseUrl && !/^https?:\/\//i.test(configPatch.baseUrl)) return json(res, 400, { error: 'baseUrl 无效' });
+  if (configPatch.category !== undefined && !store.MARKET_CATEGORIES.includes(configPatch.category)) {
+    return json(res, 400, { error: 'category 无效' });
+  }
+  if (Object.keys(configPatch).length) {
+    patch.config = Object.assign({}, record.config, configPatch);
+  }
   const updated = store.updateService(id, patch);
   return json(res, 200, { service: store.publicView(updated) });
 }
@@ -417,7 +466,8 @@ async function apiPublishService(req, res, id) {
   if (!oh) return json(res, 400, { error: '缺少 X-Owner-Key' });
   const body = await readJson(req).catch(() => ({}));
   const published = !!(body && body.published);
-  const view = store.setPublished(id, oh, published);
+  const category = body && typeof body.category === 'string' ? body.category : undefined;
+  const view = store.setPublished(id, oh, published, category);
   if (!view) return json(res, 404, { error: '服务不存在' });
   generator.log(`${published ? 'published' : 'unpublished'} ${id} (slug=${view.slug})`);
   store.appendEvent({
@@ -975,6 +1025,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/auth/login' && req.method === 'POST') return await apiLogin(req, res);
     if (p === '/api/auth/logout' && req.method === 'POST') return await apiLogout(req, res);
     if (p === '/api/auth/me' && req.method === 'GET') return await apiMe(req, res);
+
+    // 运维端路由
+    if (p === '/admin' && req.method === 'GET') return serveStatic(res, '/admin.html');
+    if (p === '/api/admin/status' && req.method === 'GET') return await apiAdminStatus(req, res);
+    if (p === '/api/admin/setup' && req.method === 'POST') return await apiAdminSetup(req, res);
+    if (p === '/api/admin/login' && req.method === 'POST') return await apiAdminLogin(req, res);
+    if (p === '/api/admin/logout' && req.method === 'POST') return await apiAdminLogout(req, res);
+    if (p === '/api/admin/overview' && req.method === 'GET') return await apiAdminOverview(req, res);
 
     if (p === '/api/services' && req.method === 'GET') return await apiListServices(req, res);
     if (p === '/api/generate' && req.method === 'POST') return await apiGenerate(req, res);

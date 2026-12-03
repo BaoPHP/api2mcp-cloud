@@ -132,6 +132,17 @@ async function main() {
   ok('市场卡片含图标徽章', marketJs.indexOf('market-card__logo') !== -1);
   ok('市场描述两行截断', viewsCss.indexOf('-webkit-line-clamp: 2') !== -1);
 
+  // 8) 市场分类检索 + 运维端
+  ok('市场含搜索框', marketJs.indexOf('id="marketSearch"') !== -1);
+  ok('市场含分类 chips', marketJs.indexOf('cat-chip') !== -1 && marketJs.indexOf('CATEGORY_LABELS') !== -1);
+  ok('市场网格布局', viewsCss.indexOf('.market-grid') !== -1 && viewsCss.indexOf('repeat(2, 1fr)') !== -1);
+  ok('我的服务网格化', viewsCss.indexOf('#svcList') !== -1);
+  ok('详情含分类下拉', detailJs.indexOf('detail-cat-row') !== -1 && detailJs.indexOf('category: catSel.value') !== -1);
+  const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
+  const serverJs2 = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  ok('运维页存在', adminHtml.indexOf('运维看板') !== -1 && adminHtml.indexOf('/api/admin/overview') !== -1);
+  ok('服务端注册运维路由', serverJs2.indexOf("p === '/admin'") !== -1 && serverJs2.indexOf('/api/admin/setup') !== -1);
+
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
   global.clearTimeout = realClearTimeout;

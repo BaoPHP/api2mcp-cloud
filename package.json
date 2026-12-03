@@ -15,7 +15,8 @@
     "test:ratelimit": "node test/rate-limit.js",
     "test:auth": "node test/auth.js",
     "test:frontend-auth": "node test/frontend-auth.js",
-    "test:seeds": "node test/official-seeds.js"
+    "test:seeds": "node test/official-seeds.js",
+    "test:admin": "node test/admin.js"
   },
   "license": "MIT",
   "engines": {
