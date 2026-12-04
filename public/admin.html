@@ -38,7 +38,8 @@ body { background: var(--bg); }
 .topbar { position: sticky; top: 0; z-index: 20; background: rgba(247, 248, 250, .92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
 .topbar-inner { max-width: 1200px; margin: 0 auto; padding: var(--sp-3) var(--sp-6); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
 .topbar h1 { font-size: var(--fs-h2); font-weight: var(--fw-650); }
-.topbar-right { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.topbar-right { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.topbar-right .pill { line-height: 1.8; }
 
 /* ---------- 卡片 ---------- */
 .admin-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--sp-5); margin-bottom: var(--sp-4); box-shadow: var(--shadow-sm); }
@@ -53,16 +54,19 @@ body { background: var(--bg); }
 .kpi-group { margin-bottom: var(--sp-4); }
 .kpi-group:last-child { margin-bottom: 0; }
 .kpi-group__title { font-size: 11px; color: var(--faint); font-weight: var(--fw-600); letter-spacing: .06em; margin-bottom: var(--sp-2); }
-.kpi-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
-.kpi { position: relative; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3) var(--sp-4); transition: transform .15s, box-shadow .15s; }
+/* .kpi-row 默认 auto-fit：卡片数无论几张都拉伸铺满整行（auto-fill 会留空轨道导致右侧留白）；
+   .kpi-row--4 固定 4 列，用于 7 卡组排成 4+3，避免 6+1 孤行 */
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); }
+.kpi-row--4 { grid-template-columns: repeat(4, 1fr); }
+.kpi { position: relative; overflow: hidden; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--sp-3); transition: transform .15s, box-shadow .15s; }
 .kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--line-strong); }
 .kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .kpi--brand::before { background: var(--brand); }
 .kpi--ok::before { background: var(--ok); }
 .kpi--warn::before { background: var(--warn); }
 .kpi--danger::before { background: var(--danger); }
-.kpi .num { font-size: 22px; font-weight: var(--fw-650); font-family: var(--mono); letter-spacing: -.02em; }
-.kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 2px; }
+.kpi .num { font-size: 20px; font-weight: var(--fw-650); font-family: var(--mono); letter-spacing: -.02em; }
+.kpi .lbl { font-size: var(--fs-aux); color: var(--muted); margin-top: 4px; }
 .gen-at { font-size: var(--fs-aux); color: var(--muted); margin-top: var(--sp-3); }
 
 /* ---------- 表格 ---------- */
@@ -78,7 +82,7 @@ table.admin tbody tr:hover td { background: var(--brand-soft); }
 table.admin tbody tr:last-child td { border-bottom: 0; }
 table.admin .mono { font-family: var(--mono); font-size: 11.5px; }
 table.admin .meta-cell { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-table.admin th.num, table.admin td.num { text-align: right; font-family: var(--mono); font-size: 11.5px; }
+table.admin th.num, table.admin td.num { text-align: right; font-family: var(--mono); font-size: 11.5px; min-width: 72px; }
 table.admin th.ops, table.admin td.ops { text-align: right; }
 
 /* ---------- 徽章体系 ---------- */
@@ -113,15 +117,15 @@ table.admin th.ops, table.admin td.ops { text-align: right; }
 
 /* ---------- 近 7 天趋势（纯 div 柱状） ---------- */
 .trend { display: flex; gap: var(--sp-3); align-items: flex-end; }
-.trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-.trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 120px; width: 100%; }
+.trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 150px; width: 100%; margin-bottom: 4px; }
 .trend-bar { width: 14px; border-radius: 3px 3px 0 0; min-height: 2px; }
 .trend-bar.ok { background: var(--brand); }
 .trend-bar.warn { background: var(--warn); }
 .trend-bar.dim { background: var(--line-strong); }
 .trend-day { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .trend-num { font-size: 11px; color: var(--ink); font-weight: var(--fw-600); }
-.legend { display: flex; gap: var(--sp-4); font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.legend { display: flex; gap: var(--sp-4); font-size: var(--fs-aux); color: var(--muted); margin-bottom: var(--sp-4); flex-wrap: wrap; }
 .legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 .legend .dot.ok { background: var(--brand); }
 .legend .dot.warn { background: var(--warn); }
@@ -561,10 +565,11 @@ function renderOverview() {
       ['市场发布', t.marketPublishes, 'ok'], ['市场安装', t.marketInstalls, 'brand'],
       ['配额触顶', t.quotaExceeded, 'danger'], ['扩容登记', t.upgradeIntents, 'warn'],
       ['待处理', t.intentNew, 'warn'], ['已授予', t.intentGranted, 'ok'], ['已拒绝', t.intentDenied, '']
-    ]]
+    ], true]
   ];
-  $('kpiGrid').innerHTML = groups.map(([g, items]) =>
-    `<div class="kpi-group"><div class="kpi-group__title">${esc(g)}</div><div class="kpi-row">${items.map(([l, v, tone]) => {
+  // 第三个元素 true → 固定 4 列（7 卡排 4+3，避免 auto-fit 6+1 孤行）
+  $('kpiGrid').innerHTML = groups.map(([g, items, fixed4]) =>
+    `<div class="kpi-group"><div class="kpi-group__title">${esc(g)}</div><div class="kpi-row${fixed4 ? ' kpi-row--4' : ''}">${items.map(([l, v, tone]) => {
       // KPI 卡可点击跳转：事件/登记/服务类指标直接切到对应 tab
       const nav = KPI_NAV[l];
       const tip = nav === 'services' ? '查看用户服务' : nav === 'intents' ? '查看扩容登记' : '查看事件流';
@@ -617,10 +622,14 @@ async function renderTrend() {
   if (!max) { box.innerHTML = '<p class="hint">近 7 天暂无相关事件。<br><span class="hint--aux">事件由用户生成成功、配额触顶与扩容登记等平台埋点自动产生。</span></p>'; return; }
   box.innerHTML = '<div class="trend">' + keys.map((k) => {
     const total = counts.generate_success[k] + counts.quota_exceeded[k] + counts.upgrade_intent[k];
+    // 0 值日只画一根 2px 基线柱（贴底），避免三种类型各 2px 叠成一排"漂浮小点"
+    const bars = total === 0
+      ? '<div class="trend-bar dim" style="height:2px"></div>'
+      : types.map((tp) =>
+        `<div class="trend-bar ${tp === 'generate_success' ? 'ok' : tp === 'quota_exceeded' ? 'warn' : 'dim'}" style="height:${Math.max(2, Math.round(counts[tp][k] / max * 150))}px"></div>`).join('');
     return `<div class="trend-col" title="${labels[k]}：成功 ${counts.generate_success[k]} / 触顶 ${counts.quota_exceeded[k]} / 登记 ${counts.upgrade_intent[k]}">
       <div class="trend-num">${total}</div>
-      <div class="trend-bars">${types.map((tp) =>
-        `<div class="trend-bar ${tp === 'generate_success' ? 'ok' : tp === 'quota_exceeded' ? 'warn' : 'dim'}" style="height:${Math.max(2, Math.round(counts[tp][k] / max * 100))}px"></div>`).join('')}</div>
+      <div class="trend-bars">${bars}</div>
       <div class="trend-day">${labels[k]}</div>
     </div>`;
   }).join('') + '</div>';

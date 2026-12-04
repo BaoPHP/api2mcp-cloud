@@ -171,6 +171,15 @@ async function main() {
   ok('管理台顶栏数据摘要', adminHtml.indexOf('id="pageSummary"') !== -1 && adminHtml.indexOf("ps.textContent") !== -1);
   ok('管理台行操作包 busy', (adminHtml.match(/withBusy\(btn, /g) || []).length >= 7);
 
+  // 10) 管理台视觉修正：KPI 铺满 / 商业信号 4+3 / 趋势柱 / 数字列宽
+  ok('KPI 行 auto-fit 铺满整行', adminHtml.indexOf('repeat(auto-fit, minmax(150px, 1fr))') !== -1 &&
+    adminHtml.indexOf('repeat(auto-fill') === -1);
+  ok('商业信号组固定 4 列（4+3 防孤行）', adminHtml.indexOf('.kpi-row--4') !== -1 &&
+    adminHtml.indexOf("fixed4 ? ' kpi-row--4' : ''") !== -1);
+  ok('趋势柱 150px 高且 0 值画基线柱', adminHtml.indexOf('height: 150px') !== -1 &&
+    adminHtml.indexOf("total === 0") !== -1 && adminHtml.indexOf('/ max * 150') !== -1);
+  ok('表格数字列最小宽 72px', adminHtml.indexOf('min-width: 72px') !== -1);
+
   console.log('\n=== ' + pass + '/' + (pass + fail) + ' PASS ===');
   global.setTimeout = realSetTimeout;
   global.clearTimeout = realClearTimeout;
